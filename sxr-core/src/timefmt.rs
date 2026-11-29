@@ -16,7 +16,9 @@
 //! # Leap seconds
 //!
 //! chrono kept `23:59:60`; `time` cannot represent it. [`parse_rfc3339`] still
-//! accepts a `:60` second for comparisons and folds it into the next second.
+//! accepts a `:60` second for comparisons and folds it into the last nanosecond
+//! of second 59, which orders it after every earlier instant and before the next
+//! second (as chrono did).
 //! [`parse_rfc3339_exact`], used wherever the parsed value is stored or
 //! formatted, rejects it with [`ParseError::LeapSecond`] instead of silently
 //! emitting different bytes.
@@ -91,8 +93,18 @@ fn year_in_range(year: i32) -> bool {
 
 /// `to_rfc3339_opts(SecondsFormat::Micros, true)`: always six fraction digits
 /// (truncated), `Z` offset.
+///
+/// A value whose UTC form falls outside `time`'s range (a hand-built instant
+/// within a day of year +/-999999; chrono could not hold one either) is
+/// clamped to that range instead of panicking.
 pub fn to_rfc3339_micros_z(dt: OffsetDateTime) -> String {
-    let dt = dt.to_offset(UtcOffset::UTC);
+    let dt = dt.checked_to_offset(UtcOffset::UTC).unwrap_or_else(|| {
+        if dt.year() > 0 {
+            PrimitiveDateTime::MAX.assume_utc()
+        } else {
+            PrimitiveDateTime::MIN.assume_utc()
+        }
+    });
     let year = dt.year();
     let mut out = String::with_capacity(27);
     if (0..=9999).contains(&year) {
@@ -232,7 +244,7 @@ struct Fields {
 }
 
 /// Returns the instant (carrying its offset) and whether the input was a
-/// `:60` leap second (folded into the following second).
+/// `:60` leap second (folded into the last nanosecond of second 59).
 fn build(f: &Fields) -> PResult<(OffsetDateTime, bool)> {
     if !year_in_range(f.year) {
         return Err(ParseError::OutOfRange);
@@ -244,8 +256,15 @@ fn build(f: &Fields) -> PResult<(OffsetDateTime, bool)> {
     let date =
         Date::from_calendar_date(f.year, month, f.day as u8).map_err(|_| ParseError::OutOfRange)?;
     let leap = f.second == 60;
-    let second = if leap { 59 } else { f.second };
-    let time = Time::from_hms_nano(f.hour as u8, f.minute as u8, second as u8, f.nano)
+    // A leap second sorts after every fraction of second 59 and before the next
+    // second, as in chrono; the closest `time` value is the last nanosecond of
+    // second 59.
+    let (second, nano) = if leap {
+        (59, 999_999_999)
+    } else {
+        (f.second, f.nano)
+    };
+    let time = Time::from_hms_nano(f.hour as u8, f.minute as u8, second as u8, nano)
         .map_err(|_| ParseError::OutOfRange)?;
     // chrono rejects offsets of a day or more; `time` allows up to 25:59:59
     if f.offset_secs.abs() >= 86_400 {
@@ -253,12 +272,7 @@ fn build(f: &Fields) -> PResult<(OffsetDateTime, bool)> {
     }
     let offset =
         UtcOffset::from_whole_seconds(f.offset_secs).map_err(|_| ParseError::OutOfRange)?;
-    let mut dt = PrimitiveDateTime::new(date, time).assume_offset(offset);
-    if leap {
-        dt = dt
-            .checked_add(time::Duration::SECOND)
-            .ok_or(ParseError::OutOfRange)?;
-    }
+    let dt = PrimitiveDateTime::new(date, time).assume_offset(offset);
     // the UTC instant must also fit chrono's range
     dt.checked_to_offset(UtcOffset::UTC)
         .filter(|u| year_in_range(u.year()))
@@ -343,7 +357,7 @@ fn parse_strict_fields(mut s: &str) -> PResult<Fields> {
 /// date and time, `Z`/`z`/`±hh:mm`, any number of fraction digits). The result
 /// keeps the input's offset; instants compare and order correctly regardless.
 ///
-/// A `:60` leap second is accepted and folded into the next second (see the
+/// A `:60` leap second is accepted and folded into the last nanosecond of second 59 (see the
 /// module docs); use [`parse_rfc3339_exact`] where the value will be stored.
 pub fn parse_rfc3339(s: &str) -> Result<OffsetDateTime, ParseError> {
     build(&parse_strict_fields(s)?).map(|(dt, _)| dt)

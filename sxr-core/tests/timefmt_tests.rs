@@ -85,23 +85,28 @@ fn strict_parse_matches_every_recorded_input() {
 }
 
 /// DOCUMENTED DIVERGENCE: chrono kept `23:59:60` and wrote `:60` back out.
-/// Comparison parsing folds it into the next second; anything stored or
-/// formatted rejects it instead of emitting different bytes.
+/// Comparison parsing keeps chrono's ordering (after every fraction of second
+/// 59, before the next second); anything stored or formatted rejects it
+/// instead of emitting different bytes.
 #[test]
-fn leap_second_is_folded_for_comparison_and_rejected_for_storage() {
-    let leap = timefmt::parse_rfc3339("2016-12-31T23:59:60Z").unwrap();
-    assert_eq!(
-        timefmt::to_rfc3339_micros_z(leap),
-        "2017-01-01T00:00:00.000000Z"
-    );
+fn leap_second_orders_like_chrono_and_is_rejected_for_storage() {
+    let p = |s: &str| timefmt::parse_rfc3339(s).unwrap();
+    let leap = p("2016-12-31T23:59:60.5Z");
+    assert!(leap > p("2016-12-31T23:59:59Z"));
+    assert!(leap > p("2016-12-31T23:59:59.999Z"));
+    // chrono excluded a row committed at the next second from `--until <leap>`
+    assert!(leap < p("2017-01-01T00:00:00Z"));
     assert_eq!(
         timefmt::parse_rfc3339_exact("2016-12-31T23:59:60Z"),
         Err(ParseError::LeapSecond)
     );
-    assert!(
-        timefmt::parse_rfc3339("2016-12-31T23:59:60Z").unwrap()
-            > timefmt::parse_rfc3339("2016-12-31T23:59:59Z").unwrap()
-    );
+}
+
+#[test]
+fn out_of_range_instants_format_without_panicking() {
+    use time::{PrimitiveDateTime, UtcOffset as O};
+    let dt = PrimitiveDateTime::MAX.assume_offset(O::from_hms(-1, 0, 0).unwrap());
+    assert!(timefmt::to_rfc3339_micros_z(dt).ends_with("Z"));
 }
 
 #[test]
