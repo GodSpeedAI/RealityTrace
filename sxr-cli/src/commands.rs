@@ -36,8 +36,7 @@ pub fn repo_enroll(ctx: &Ctx, path: &str) -> Result<Value> {
         repo_id: repo_id.clone(),
         checkout_id,
         filesystem_path: fs_path.clone(),
-        created_at: crate::determinism::now_utc()
-            .to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        created_at: sxr_core::timefmt::to_rfc3339_micros_z(crate::determinism::now_utc()),
         identity_evidence,
     };
     ctx.ensure_repo_dir(&repo_id)?;
@@ -138,7 +137,7 @@ pub fn semantic_configure(ctx: &Ctx, repo_id: &str, entry: &str) -> Result<Value
         registry_path,
         default_namespace,
         resolved_namespaces: resolved,
-        configured_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        configured_at: sxr_core::timefmt::now_micros_z(),
     };
     state::write_semantic(ctx, &cfg)?;
     Ok(output::output(vec![
@@ -676,7 +675,7 @@ pub fn run_begin(
         plan_id: None,
         git_commit: None,
         dirty: false,
-        started_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        started_at: sxr_core::timefmt::now_micros_z(),
         finished_at: None,
         start_position: pos.clone(),
         plan_position: None,
@@ -2569,8 +2568,7 @@ pub fn run_finish(ctx: &Ctx, run_id: &str) -> Result<Value> {
         subject_refs,
         None,
     )?;
-    meta.finished_at =
-        Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true));
+    meta.finished_at = Some(sxr_core::timefmt::now_micros_z());
     state::update_run(ctx, &meta)?;
     Ok(output::output(vec![
         ("run_id", json!(run_id)),

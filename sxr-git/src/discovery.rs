@@ -182,7 +182,7 @@ pub fn evidence_of(d: &RepoEvidence, enrollment_path: &Path) -> IdentityEvidence
         remotes: d.remotes.clone(),
         early_tree_hashes: Vec::new(),
         enrollment_path: enrollment_path.to_path_buf(),
-        first_seen_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true),
+        first_seen_at: sxr_core::timefmt::now_micros_z(),
         head_at_enrollment: d.head_at_observation.clone(),
         evidence_status: d.identity_evidence_status,
         verdict_history: Vec::new(),

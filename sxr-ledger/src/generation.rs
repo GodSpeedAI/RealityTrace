@@ -103,7 +103,7 @@ impl GenerationMeta {
 }
 
 fn now_rfc3339() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
+    sxr_core::timefmt::now_micros_z()
 }
 
 #[cfg(test)]

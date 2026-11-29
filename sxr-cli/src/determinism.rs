@@ -4,9 +4,9 @@
 //! derivation — with the variables unset, minting is the ordinary fresh ULID/
 //! wall clock.
 
-use chrono::{DateTime, Utc};
 use std::collections::VecDeque;
 use std::sync::Mutex;
+use time::{OffsetDateTime, UtcOffset};
 
 /// Cached per-env fixture state: reload whenever `SXR_TEST_ID_STREAM` changes
 /// (parallel tests each set their own fixture).
@@ -70,12 +70,12 @@ fn persist_remaining(env_value: &Option<String>, queue: &VecDeque<String>) {
 
 /// The clock for envelope timestamps: `SXR_TEST_FIXED_CLOCK` (RFC 3339)
 /// yields a fixed clock, otherwise the system clock.
-pub fn now_utc() -> DateTime<Utc> {
+pub fn now_utc() -> OffsetDateTime {
     match std::env::var("SXR_TEST_FIXED_CLOCK") {
-        Ok(v) if !v.is_empty() => DateTime::parse_from_rfc3339(&v)
+        Ok(v) if !v.is_empty() => sxr_core::timefmt::parse_rfc3339_exact(&v)
             .expect("SXR_TEST_FIXED_CLOCK RFC 3339 (fixture setup)")
-            .with_timezone(&Utc),
-        _ => chrono::Utc::now(),
+            .to_offset(UtcOffset::UTC),
+        _ => sxr_core::timefmt::now(),
     }
 }
 
@@ -101,9 +101,9 @@ mod tests {
         unsafe { std::env::set_var("SXR_TEST_FIXED_CLOCK", "2026-08-08T00:00:00Z") };
         assert_eq!(
             now_utc(),
-            DateTime::parse_from_rfc3339("2026-08-08T00:00:00Z")
+            sxr_core::timefmt::parse_rfc3339("2026-08-08T00:00:00Z")
                 .unwrap()
-                .with_timezone(&Utc)
+                .to_offset(UtcOffset::UTC)
         );
         unsafe { std::env::remove_var("SXR_TEST_FIXED_CLOCK") };
 

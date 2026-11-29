@@ -1,5 +1,12 @@
 # Current status
 
+## chrono to time migration (2026-11-29, branch fix/chrono-to-time)
+- Removed `chrono` (RUSTSEC-2026-0543) for `time` 0.3 across all `sxr-*` crates; all formatting and parsing goes through `sxr-core/src/timefmt.rs` (reference: `docs/reference/timestamps.md`).
+- Breaking API: `DateTime<Utc>` is now `time::OffsetDateTime` in `ClockPort`, `FixedClock`, `rfc3339_micros`, `EnvelopeParts` and `RecordContext`.
+- Golden tests (`sxr-cli/tests/timestamp_golden.rs`, 5) and corpora were committed first on chrono and pass unedited after the swap. No fixture or golden file changed.
+- Leap seconds: accepted and folded for comparisons, rejected for stored values (documented behaviour change).
+- `cargo tree -i chrono`: no matching package. `cargo deny check advisories` no longer reports chrono; it still reports two unrelated advisories (`url` blob origin stack overflow, `libsqlite3-sys` CVE-2026-119375) that exist on main.
+
 ## Objective
 Evidence Revision 005 is implemented as the minimal authorization successor to frozen exec004. It retains ER002 scientific design and exec004 transport exactly, but adds a per-FULL-run immutable authority gate. No provider, qualification, or scientific model call was made.
 

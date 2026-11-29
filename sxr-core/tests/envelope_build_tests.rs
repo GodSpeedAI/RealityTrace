@@ -11,9 +11,9 @@ fn parts(kind: RecordKind) -> EnvelopeParts {
     EnvelopeParts {
         envelope_id: new_envelope_id(),
         created_at: FixedClock(
-            chrono::DateTime::parse_from_rfc3339("2026-08-07T12:00:00Z")
+            sxr_core::timefmt::parse_rfc3339("2026-08-07T12:00:00Z")
                 .unwrap()
-                .with_timezone(&chrono::Utc),
+                .to_offset(time::UtcOffset::UTC),
         )
         .0,
         created_by: sxr_created_by("0.1.0-test"),
