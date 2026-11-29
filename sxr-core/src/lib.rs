@@ -19,6 +19,7 @@ pub mod graph;
 pub mod proof_ingest;
 pub mod record_kinds;
 pub mod threshold;
+pub mod timefmt;
 pub mod types;
 pub mod world_ref;
 

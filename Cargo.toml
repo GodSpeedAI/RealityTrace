@@ -27,7 +27,7 @@ serde_json = "1.0.150"
 sha2 = "0.10.9"
 hex = "0.4.3"
 uuid = { version = "1.19.0", features = ["v7"] }
-chrono = { version = "0.4.45", default-features = false, features = ["clock", "serde"] }
+time = { version = "0.3.55", default-features = false, features = ["std", "large-dates"] }
 jsonschema = "0.18.3"
 thiserror = "2.0.19"
 tempfile = "3.27.0"

@@ -21,9 +21,9 @@ fn emitted() -> Value {
 fn ctx() -> RecordContext {
     RecordContext {
         envelope_id: "0190b9a2-0000-7000-8000-000000000001".into(),
-        created_at: chrono::DateTime::parse_from_rfc3339("2026-10-18T12:00:00Z")
+        created_at: sxr_core::timefmt::parse_rfc3339("2026-10-18T12:00:00Z")
             .unwrap()
-            .with_timezone(&chrono::Utc),
+            .to_offset(time::UtcOffset::UTC),
         created_by: sxr_created_by("0.1.0-test"),
         scope: runtime_scope("repo-test", "checkout-test", None, None, None, None),
         provenance_refs: vec!["ledger:gen-test:7".into()],

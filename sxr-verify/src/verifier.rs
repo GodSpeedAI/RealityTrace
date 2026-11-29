@@ -112,7 +112,7 @@ fn run_invocation(
     ctx: &ExecutionContext,
 ) -> Result<VerifierOutcome, crate::error::VerifierError> {
     std::fs::create_dir_all(&ctx.artifacts_dir)?;
-    let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let started_at = sxr_core::timefmt::now_micros_z();
 
     let full: Vec<&String> = invocation
         .launcher
@@ -174,7 +174,7 @@ fn run_invocation(
     let stdout_bytes = stdout_thread.join().unwrap_or_default();
     let stderr_bytes = stderr_thread.join().unwrap_or_default();
 
-    let ended_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let ended_at = sxr_core::timefmt::now_micros_z();
     let stdout_ref = persist(&ctx.artifacts_dir, &stdout_bytes, "stdout")?;
     let stderr_ref = persist(&ctx.artifacts_dir, &stderr_bytes, "stderr")?;
     let parsed: Option<ParsedSummary> = cargo_json::parse_cargo_json(&stdout_bytes);

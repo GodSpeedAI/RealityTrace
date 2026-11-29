@@ -79,7 +79,7 @@ fn advance(
     projector: &str,
     position: &LedgerPosition,
 ) -> Result<()> {
-    let updated_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true);
+    let updated_at = sxr_core::timefmt::now_micros_z();
     tx.execute(
         "INSERT INTO projection_watermark (name, last_ledger_id, last_append_ordinal, projection_version, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5)

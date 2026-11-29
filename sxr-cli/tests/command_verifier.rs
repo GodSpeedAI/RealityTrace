@@ -236,11 +236,11 @@ fn command_verifier_runs_the_declared_argv_under_the_launcher_and_records_what_i
     assert_eq!(inline["verifier_id"], "command");
     assert_eq!(inline["target_digest"], expected_digest.as_str());
     // RT-1: the persisted observation says when the verifier ran, start before completion.
-    let started = chrono::DateTime::parse_from_rfc3339(
+    let started = sxr_core::timefmt::parse_rfc3339(
         inline["started_at"].as_str().expect("started_at persisted"),
     )
     .unwrap();
-    let completed = chrono::DateTime::parse_from_rfc3339(
+    let completed = sxr_core::timefmt::parse_rfc3339(
         inline["completed_at"]
             .as_str()
             .expect("completed_at persisted"),

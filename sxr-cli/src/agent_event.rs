@@ -203,7 +203,7 @@ fn rfc3339(o: &Map<String, Value>, k: &str, required: bool) -> Result<Option<Str
         None if !required => Ok(None),
         None => bail!("missing required field {k:?}"),
         Some(Value::String(s)) => {
-            chrono::DateTime::parse_from_rfc3339(s)
+            sxr_core::timefmt::parse_rfc3339(s)
                 .map_err(|e| anyhow!("field {k:?} is not RFC 3339: {e}"))?;
             Ok(Some(s.clone()))
         }

@@ -34,7 +34,7 @@ impl Until {
             Ok(Self::Head)
         } else if let Ok(n) = s.parse::<u64>() {
             Ok(Self::Ordinal(n))
-        } else if chrono::DateTime::parse_from_rfc3339(s).is_ok() {
+        } else if sxr_core::timefmt::parse_rfc3339(s).is_ok() {
             Ok(Self::Timestamp(s.to_owned()))
         } else if s.contains(['-', ':']) {
             Err(ObservedError::new(
@@ -184,11 +184,11 @@ fn window_len(rows: &[LedgerRow], until: &Until) -> Result<usize, ObservedError>
                 )
             }),
         Until::Timestamp(t) => {
-            let bound = chrono::DateTime::parse_from_rfc3339(t).expect("validated in Until::parse");
+            let bound = sxr_core::timefmt::parse_rfc3339(t).expect("validated in Until::parse");
             Ok(rows
                 .iter()
                 .take_while(|r| {
-                    chrono::DateTime::parse_from_rfc3339(&r.committed_at).is_ok_and(|c| c <= bound)
+                    sxr_core::timefmt::parse_rfc3339(&r.committed_at).is_ok_and(|c| c <= bound)
                 })
                 .count())
         }

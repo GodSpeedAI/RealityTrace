@@ -328,9 +328,10 @@ impl Ledger {
                 .entry_ulid
                 .clone()
                 .unwrap_or_else(|| ulid::Ulid::new().to_string());
-            let committed_at = entry.committed_at.clone().unwrap_or_else(|| {
-                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, true)
-            });
+            let committed_at = entry
+                .committed_at
+                .clone()
+                .unwrap_or_else(sxr_core::timefmt::now_micros_z);
             let subject_refs_json =
                 serde_json::to_string(&entry.subject_refs).expect("Vec<String> is serializable");
             let payload_hash = chain::payload_hash(&entry.payload);
