@@ -124,11 +124,12 @@ pub fn lag(conn: &Connection, projector: &str) -> Result<u64> {
     let sql = "SELECT COUNT(*) FROM outbox
                WHERE EXISTS (SELECT 1 FROM json_each(outbox.projections) WHERE json_each.value = ?1)
                  AND (?2 IS NULL OR append_ordinal > ?2)";
-    Ok(conn.query_row(
+    let count: i64 = conn.query_row(
         sql,
         rusqlite::params![projector, wm.map(|w| w.position.append_ordinal as i64)],
         |r| r.get(0),
-    )?)
+    )?;
+    u64::try_from(count).map_err(|_| Error::Integrity("negative outbox count".into()))
 }
 
 #[cfg(test)]

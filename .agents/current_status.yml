@@ -91,3 +91,11 @@ domain_vocabulary:
   status: "documentation validated"
   glossary: "GLOSSARY.md"
   verification: "Cross-checked glossary targets, source links and the eleven semantic scenarios."
+
+advisories_url_sqlite_20261130:
+  recorded_at: "2026-11-30T15:55:18Z"
+  branch: fix/advisories-url-sqlite
+  base: cda5fdf44d9bece6a35120c64d5e4098291bd773
+  changes: "Patched url 2.5.9, rusqlite 0.41.0 and libsqlite3-sys 0.39.0. Added checked SQLite count conversions and deterministic writer lock contention testing."
+  verified: "The focused lock test, 500 loaded iterations, focused Clippy, formatting and a fresh cargo-deny advisory check passed."
+  remaining: "Hosted workspace gates and integration."

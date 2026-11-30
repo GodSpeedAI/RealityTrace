@@ -31,7 +31,7 @@ time = { version = "0.3.55", default-features = false, features = ["std", "large
 jsonschema = "0.18.3"
 thiserror = "2.0.19"
 tempfile = "3.27.0"
-rusqlite = { version = "0.32.0", features = ["bundled"] }
+rusqlite = { version = "0.41.0", features = ["bundled"] }
 ulid = { version = "1.1.0", features = ["serde"] }
 
 [profile.release]
