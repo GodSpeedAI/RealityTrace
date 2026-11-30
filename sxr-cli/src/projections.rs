@@ -15,6 +15,10 @@ use sxr_core::record_kinds::RecordKind;
 
 pub const PROJECTION_VERSION: &str = "sxr-projection/v1";
 
+fn sqlite_ordinal(ordinal: u64) -> Result<i64> {
+    i64::try_from(ordinal).context("append ordinal exceeds SQLite integer range")
+}
+
 pub const PROJECTION_DDL: &str = r#"
 CREATE TABLE IF NOT EXISTS sxr_snapshot (
     snapshot_id TEXT PRIMARY KEY,
@@ -346,7 +350,7 @@ fn apply_question(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> Re
     conn.execute(
         "INSERT OR REPLACE INTO sxr_question(question_id, question_form, question_type, scope_json, ledger_id, append_ordinal)
          VALUES (?1,?2,?3,?4,?5,?6)",
-        params![question_id, form, qtype, serde_json::to_string(&scope)?, row.ledger_id, row.append_ordinal],
+        params![question_id, form, qtype, serde_json::to_string(&scope)?, row.ledger_id, sqlite_ordinal(row.append_ordinal)?],
     )?;
     // FTS: question form is indexed context (§12.2).
     fts_insert(conn, &question_id, "question", &form, &qtype)?;
@@ -370,7 +374,7 @@ fn apply_threshold(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> R
     conn.execute(
         "INSERT OR REPLACE INTO sxr_threshold(threshold_id, question_id, ledger_id, append_ordinal, spec_json)
          VALUES (?1,?2,?3,?4,?5)",
-        params![threshold_id, question_id, row.ledger_id, row.append_ordinal, {
+        params![threshold_id, question_id, row.ledger_id, sqlite_ordinal(row.append_ordinal)?, {
             let spec = payload
                 .get("representations")
                 .and_then(Value::as_array)
@@ -452,7 +456,7 @@ fn apply_snapshot_cas(
         params![
             snapshot_id, repo_id, semantic_closure_hash, content_hash, invalid_checkpoint,
             model_status, semantics_version, omission_json, source_set_hash, entry, None::<String>,
-            serde_json::to_string(&resolution_inputs)?, None::<String>, row.ledger_id, row.append_ordinal
+            serde_json::to_string(&resolution_inputs)?, None::<String>, row.ledger_id, sqlite_ordinal(row.append_ordinal)?
         ],
     )?;
     // Slice 3: populate G_declared (nodes + edges) + FTS from the D
@@ -789,7 +793,7 @@ fn apply_evidence(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> Re
     conn.execute(
         "INSERT OR REPLACE INTO sxr_evidence(evidence_id, run_id, question_id, evidence_type, target_kind, target_ref, relevance, reliability, direction, confidence_impact, representation_ref, ledger_id, append_ordinal)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
-        params![evidence_id, run_id, question_id, evidence_type, target_kind, target_ref, relevance, reliability, direction, confidence_impact, representation_ref, row.ledger_id, row.append_ordinal],
+        params![evidence_id, run_id, question_id, evidence_type, target_kind, target_ref, relevance, reliability, direction, confidence_impact, representation_ref, row.ledger_id, sqlite_ordinal(row.append_ordinal)?],
     )?;
     // Map the evidence target into sxr_evidence_target. For a claim target,
     // the decl_key is `claim:<id>` so G_observed edge admission can join claims
@@ -851,7 +855,7 @@ fn apply_settlement(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> 
     conn.execute(
         "INSERT OR REPLACE INTO sxr_settlement(settlement_id, run_id, question_id, transformation_ref, threshold_id, settlement_status, confidence, debt_id, ledger_id, append_ordinal)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-        params![settlement_id, run_id, question_id, transformation_ref, threshold_id, status, confidence, debt_id, row.ledger_id, row.append_ordinal],
+        params![settlement_id, run_id, question_id, transformation_ref, threshold_id, status, confidence, debt_id, row.ledger_id, sqlite_ordinal(row.append_ordinal)?],
     )?;
     // FTS: settlement status is searchable context (§12.2).
     fts_insert(conn, &settlement_id, "settlement", &status, &confidence)?;
@@ -923,7 +927,7 @@ fn apply_claim(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> Resul
     conn.execute(
         "INSERT OR REPLACE INTO sxr_claim(claim_id, question_id, run_id, src_decl_key, dst_decl_key, edge_kind, ledger_id, append_ordinal)
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-        params![claim_id, question_id, run_id, src, dst, edge_kind, row.ledger_id, row.append_ordinal],
+        params![claim_id, question_id, run_id, src, dst, edge_kind, row.ledger_id, sqlite_ordinal(row.append_ordinal)?],
     )?;
     Ok(())
 }
@@ -1011,7 +1015,7 @@ fn apply_residual(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> Re
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
         params![
             residual_id, question_id, snapshot_id, decl_key, kind, severity,
-            attribution_status, None::<String>, None::<String>, row.ledger_id, row.append_ordinal
+            attribution_status, None::<String>, None::<String>, row.ledger_id, sqlite_ordinal(row.append_ordinal)?
         ],
     )?;
     Ok(())
@@ -1106,7 +1110,7 @@ fn apply_hypothesis(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> 
             hypothesis_id, question_id, residual_id, locus, confidence,
             j("supporting_evidence_refs"), j("contradicting_evidence_refs"),
             j("alternatives"), falsification_path, next_action_kind, next_action_ref,
-            expected_discrimination, row.ledger_id, row.append_ordinal
+            expected_discrimination, row.ledger_id, sqlite_ordinal(row.append_ordinal)?
         ],
     )?;
     Ok(())
@@ -1176,7 +1180,7 @@ fn apply_diag_settlement(conn: &mut Connection, row: &LedgerRow, payload: &Value
         params![
             settlement_id, question_id, hypothesis_id, residual_id, locus, threshold_id,
             j("qualifying_evidence_refs"), j("contradicting_evidence_refs"),
-            j("excluded_alternatives"), row.ledger_id, row.append_ordinal
+            j("excluded_alternatives"), row.ledger_id, sqlite_ordinal(row.append_ordinal)?
         ],
     )?;
     // The residual's supported locus is now named (AC-DIAG-001: null until
@@ -1252,7 +1256,7 @@ fn apply_proposal(conn: &mut Connection, row: &LedgerRow, payload: &Value) -> Re
          VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
         params![
             proposal_id, question_id, hypothesis_id, locus, target_ref,
-            transformation_ref, diag_settlement_ref, row.ledger_id, row.append_ordinal
+            transformation_ref, diag_settlement_ref, row.ledger_id, sqlite_ordinal(row.append_ordinal)?
         ],
     )?;
     Ok(())
@@ -1530,7 +1534,7 @@ pub fn rebuild(ctx: &crate::state::Ctx, repo_id: &str) -> Result<()> {
         conn.execute(
             "INSERT OR REPLACE INTO projection_watermark(name, last_ledger_id, last_append_ordinal, projection_version, updated_at)
              VALUES ('sxr_slice1', ?1, ?2, ?3, '')",
-            params![head.ledger_id, head.append_ordinal, PROJECTION_VERSION],
+            params![head.ledger_id, sqlite_ordinal(head.append_ordinal)?, PROJECTION_VERSION],
         )?;
     }
     Ok(())
