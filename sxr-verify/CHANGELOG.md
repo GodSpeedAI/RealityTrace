@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-verify-v0.3.1...sxr-verify-v0.4.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** public timestamp types in sxr-core and dependent crates (ClockPort, FixedClock, EnvelopeParts, RecordContext) changed from chrono::DateTime<Utc> to time::OffsetDateTime. Stored or formatted values containing a leap second are rejected.
+
+### Features
+
+* **core:** replace chrono with time, keeping every serialized byte ([#22](https://github.com/GodSpeedAI/RealityTrace/issues/22)) ([cda5fdf](https://github.com/GodSpeedAI/RealityTrace/commit/cda5fdf44d9bece6a35120c64d5e4098291bd773))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.5.0 to 0.6.0
+
 ## [0.3.1](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-verify-v0.3.0...sxr-verify-v0.3.1) (2026-11-15)
 
 ## [0.3.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-verify-v0.2.1...sxr-verify-v0.3.0) (2026-11-13)

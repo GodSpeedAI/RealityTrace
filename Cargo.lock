@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "realitytrace"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1279,7 +1279,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "sxr-core"
-version = "0.5.0"
+version = "0.6.0"
 dependencies = [
  "hex",
  "jsonschema",
@@ -1294,7 +1294,7 @@ dependencies = [
 
 [[package]]
 name = "sxr-df"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1305,7 +1305,7 @@ dependencies = [
 
 [[package]]
 name = "sxr-git"
-version = "0.2.3"
+version = "0.3.0"
 dependencies = [
  "hex",
  "serde",
@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "sxr-ledger"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "hex",
  "rusqlite",
@@ -1335,7 +1335,7 @@ dependencies = [
 
 [[package]]
 name = "sxr-observed"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "jsonschema",
  "rusqlite",
@@ -1348,7 +1348,7 @@ dependencies = [
 
 [[package]]
 name = "sxr-verify"
-version = "0.3.1"
+version = "0.4.0"
 dependencies = [
  "hex",
  "serde",

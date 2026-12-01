@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.2](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-df-v0.3.1...sxr-df-v0.3.2) (2026-12-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.5.0 to 0.6.0
+
 ## [0.3.1](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-df-v0.3.0...sxr-df-v0.3.1) (2026-11-15)
 
 
