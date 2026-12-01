@@ -231,9 +231,10 @@ impl Ledger {
     }
 
     pub fn count(&self) -> Result<u64> {
-        Ok(self
+        let count: i64 = self
             .conn
-            .query_row("SELECT COUNT(*) FROM ledger", [], |r| r.get(0))?)
+            .query_row("SELECT COUNT(*) FROM ledger", [], |r| r.get(0))?;
+        u64::try_from(count).map_err(|_| Error::Integrity("negative ledger count".into()))
     }
 
     pub fn head(&self) -> Result<Option<LedgerHead>> {

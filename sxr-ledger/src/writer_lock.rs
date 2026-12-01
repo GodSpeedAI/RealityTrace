@@ -27,6 +27,14 @@ impl WriterLock {
     /// Acquire an exclusive whole-file lock on `writer.lock`, waiting up to
     /// `timeout_secs` (blocking default 30 s, §11.1a).
     pub fn acquire(path: &Path, timeout_secs: u64) -> Result<WriterLock> {
+        Self::acquire_inner(path, timeout_secs, || {})
+    }
+
+    fn acquire_inner(
+        path: &Path,
+        timeout_secs: u64,
+        mut on_contention: impl FnMut(),
+    ) -> Result<WriterLock> {
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -42,7 +50,7 @@ impl WriterLock {
                         path: path.to_path_buf(),
                     });
                 }
-                Err(std::fs::TryLockError::WouldBlock) => {}
+                Err(std::fs::TryLockError::WouldBlock) => on_contention(),
                 Err(std::fs::TryLockError::Error(err)) => return Err(Error::Io(err)),
             }
             if Instant::now() >= deadline {
@@ -69,8 +77,7 @@ impl Drop for WriterLock {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
     use std::thread;
     use tempfile::tempdir;
 
@@ -89,20 +96,20 @@ mod tests {
     fn lock_releases_on_drop_and_blocks_until_free() {
         let dir = tempdir().unwrap();
         let path = dir.path().join("writer.lock");
-        let released = Arc::new(AtomicBool::new(false));
-        let path2 = path.clone();
-        let released2 = released.clone();
-        let holder = thread::spawn(move || {
-            let lock = WriterLock::acquire(&path2, 5).unwrap();
-            thread::sleep(std::time::Duration::from_millis(300));
-            drop(lock);
-            released2.store(true, Ordering::SeqCst);
+        let holder = WriterLock::acquire(&path, 5).unwrap();
+        let (contended_tx, contended_rx) = mpsc::channel();
+        let waiter = thread::spawn(move || {
+            let mut first = true;
+            WriterLock::acquire_inner(&path, 5, || {
+                if first {
+                    first = false;
+                    contended_tx.send(()).unwrap();
+                }
+            })
+            .unwrap()
         });
-        // Wait until the holder is known to hold the lock (approx by sleep).
-        thread::sleep(std::time::Duration::from_millis(100));
-        let acquired = WriterLock::acquire(&path, 5).unwrap();
-        assert!(released.load(Ordering::SeqCst));
-        holder.join().unwrap();
-        drop(acquired);
+        contended_rx.recv().unwrap();
+        drop(holder);
+        drop(waiter.join().unwrap());
     }
 }

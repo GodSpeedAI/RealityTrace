@@ -176,6 +176,33 @@ fn setup_db() -> Connection {
 }
 
 #[test]
+fn projection_ordinal_respects_sqlite_integer_range() {
+    let mut conn = setup_db();
+    let payload = snapshot_payload("sha256:s1", &[], &[]);
+    let mut entry = row(RecordKind::SemanticSnapshot, "snap-1", "repo-1", &payload);
+    entry.append_ordinal = i64::MAX as u64;
+    projections::apply_row(&mut conn, &entry).unwrap();
+    let stored: i64 = conn
+        .query_row(
+            "SELECT first_seen_append_ordinal FROM sxr_snapshot",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, i64::MAX);
+    entry.append_ordinal += 1;
+    assert!(projections::apply_row(&mut conn, &entry).is_err());
+    let stored: i64 = conn
+        .query_row(
+            "SELECT first_seen_append_ordinal FROM sxr_snapshot",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored, i64::MAX);
+}
+
+#[test]
 fn g_declared_edge_count_matches_resolved_references() {
     let mut conn = setup_db();
     let snapshot_id = "snap-1";
