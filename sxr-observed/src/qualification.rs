@@ -156,9 +156,9 @@ pub fn qualify(
         }
     }
     if references.is_some_and(|r| !r.is_object()) {
-        // A references extension of the wrong type can satisfy no reference.
-        // Each required key above already reported `missing_reference`, so its
-        // shape is not reported twice.
+        // A references extension of the wrong type satisfies no reference: every required key
+        // above reported `missing_reference`, and the extension as a whole is malformed.
+        limitations.push("malformed_references".into());
     }
 
     // The claimed source name, kept separate from the established identity.
@@ -278,6 +278,25 @@ mod tests {
             "{q:?}"
         );
         assert_eq!(q.references["showing"], Value::Null);
+    }
+
+    #[test]
+    fn a_references_extension_of_the_wrong_type_is_malformed() {
+        let q = qualify(
+            Some(&json!("not-an-object")),
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+        );
+        assert!(!q.qualified);
+        assert!(
+            q.limitations.contains(&"malformed_references".into()),
+            "{q:?}"
+        );
+        assert!(
+            q.limitations
+                .contains(&"missing_reference:criterion".into()),
+            "{q:?}"
+        );
     }
 
     #[test]
