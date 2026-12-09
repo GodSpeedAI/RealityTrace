@@ -5,7 +5,7 @@
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use sxr_core::record_kinds::RecordKind;
 use sxr_ledger::ledger::{Ledger, LedgerConfig};
@@ -16,6 +16,7 @@ use sxr_observed::ingest::{
     EXTENSION_KEY, EventValidator, EvidenceIndex, INGEST_NOTE_KEY, REJECTION_NOTE_KEY,
     UnsignedOnly, classify,
 };
+use sxr_observed::qualification::{self, QUALIFICATION_NOTE_KEY, Qualification, REFERENCES_KEY};
 use sxr_observed::revision;
 use sxr_observed::tail::ExpectedHead;
 
@@ -31,8 +32,46 @@ fn sha_hex(s: &str) -> String {
 pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
     let enrollment = state::require_enrollment(ctx, repo_id)?;
     let mut repo = ledger_io::open_repo_ledger(ctx, repo_id)?;
-    let evidence =
-        EvidenceIndex::from_rows(&repo.ledger.read_all().map_err(|e| anyhow!("read: {e}"))?);
+    let existing_rows = repo.ledger.read_all().map_err(|e| anyhow!("read: {e}"))?;
+    let evidence = EvidenceIndex::from_rows(&existing_rows);
+    // Qualifications already recorded on `observation.recorded` rows, keyed
+    // by occurrence id. The ledger append is idempotent on the occurrence,
+    // so a replay returns the original row and its stored qualification --
+    // never a newly computed one from replayed (possibly conflicting)
+    // references. The first row for an occurrence wins.
+    let mut stored: HashMap<String, (Qualification, Option<String>)> = HashMap::new();
+    for row in &existing_rows {
+        if row.record_kind != RecordKind::ObservationRecorded.as_str() {
+            continue;
+        }
+        let Ok(payload) = serde_json::from_str::<Value>(&row.payload) else {
+            continue;
+        };
+        let exts = &payload["extensions"];
+        let occurrence_id = exts[INGEST_NOTE_KEY]["occurrence_id"]
+            .as_str()
+            .map(str::to_owned)
+            .or_else(|| {
+                let ev = &exts[EXTENSION_KEY];
+                match (
+                    ev["source"]["system"].as_str(),
+                    ev["source"]["record_id"].as_str(),
+                ) {
+                    (Some(system), Some(record_id)) => Some(format!("{system}:{record_id}")),
+                    _ => None,
+                }
+            });
+        if let Some(occurrence_id) = occurrence_id {
+            stored.entry(occurrence_id).or_insert_with(|| {
+                (
+                    Qualification::from_json(&exts[QUALIFICATION_NOTE_KEY]),
+                    exts[INGEST_NOTE_KEY]["signature_status"]
+                        .as_str()
+                        .map(str::to_owned),
+                )
+            });
+        }
+    }
     let validator = EventValidator::new();
     let mut results = vec![];
     let mut any_rejected = false;
@@ -50,12 +89,26 @@ pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
                     .as_str()
                     .unwrap_or("unscoped");
                 let key = acc.event["declaration_key"].as_str().unwrap_or_default();
+                // The measurement's immutable references ride on the ingest
+                // envelope as a RealityTrace-owned sibling extension; the
+                // qualification and its limitations are computed here, at the
+                // authenticated observation boundary, and recorded on the row.
+                // The references are not authenticated: the CEP §16.5 event
+                // signature covers only `godspeed.interaction_event`, not this
+                // sibling extension, and the `UnsignedOnly` path never
+                // verifies even that signature. Until WP-33 supplies a
+                // verifier covering the references, pass `false`.
+                let references = candidate
+                    .get("extensions")
+                    .and_then(|e| e.get(REFERENCES_KEY));
+                let q = qualification::qualify(references, &acc.event, &acc.signature, false);
                 let sections = json!({
                     "observations": [{"observation_id": oid, "scope": format!("run:{run}")}],
                     "extensions": {
                         EXTENSION_KEY: acc.event,
                         INGEST_NOTE_KEY: {"accepted": true, "signature_status": acc.signature.as_str(),
                                           "occurrence_id": acc.occurrence_id},
+                        QUALIFICATION_NOTE_KEY: q.to_json(),
                     },
                 });
                 let subject_refs = vec![
@@ -83,8 +136,30 @@ pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
                     subject_refs,
                     &env,
                 )?;
+                // On a replay the append above was a no-op returning the
+                // original row's position; report that row's stored
+                // qualification and signature status, not the values newly
+                // computed from the replayed envelope. An exact replay is
+                // therefore a no-op, and conflicting replayed references
+                // never alter (or misreport) the original row.
+                let (reported_q, reported_signature) = match stored.get(&acc.occurrence_id) {
+                    Some((stored_q, stored_signature)) => (
+                        stored_q.clone(),
+                        stored_signature
+                            .clone()
+                            .unwrap_or_else(|| acc.signature.as_str().to_owned()),
+                    ),
+                    None => {
+                        stored.insert(
+                            acc.occurrence_id.clone(),
+                            (q.clone(), Some(acc.signature.as_str().to_owned())),
+                        );
+                        (q, acc.signature.as_str().to_owned())
+                    }
+                };
                 results.push(json!({"line": n + 1, "status": "accepted", "occurrence_id": acc.occurrence_id,
-                    "signature_status": acc.signature.as_str(), "position": ledger_io::ledger_position_json(&pos)}));
+                    "signature_status": reported_signature, "qualified": reported_q.qualified,
+                    "limitations": reported_q.limitations, "position": ledger_io::ledger_position_json(&pos)}));
             }
             Err(rej) => {
                 any_rejected = true;

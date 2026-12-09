@@ -46,5 +46,17 @@
 		"routeCalls": 0,
 		"reconcileCalls": 0,
 		"topicFailures": []
+	},
+	{
+		"startedAt": "2026-12-09T22:04:42.975Z",
+		"durationMs": 171,
+		"triggeredBy": "post-commit",
+		"outcome": "ROUTE_FAILED",
+		"batches": 1,
+		"ingested": 0,
+		"touchedSlugs": 0,
+		"routeCalls": 1,
+		"reconcileCalls": 0,
+		"topicFailures": []
 	}
 ]
