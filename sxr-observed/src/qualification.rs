@@ -22,6 +22,17 @@
 //! part of the vendored CEP interaction-event schema, which is closed and
 //! pinned by digest: the carrier is RealityTrace's own, so no CEP contract is
 //! changed.
+//!
+//! Limitation (signed scope): the CEP-0008 §16.5 emitter signature covers
+//! only the canonical `godspeed.interaction_event` extension, not this
+//! sibling references extension. A verified event signature therefore
+//! establishes the producer standing for the event but does NOT authenticate
+//! the references. Until WP-33 supplies a verifier whose signed scope
+//! explicitly covers the references (or a separate authenticated binding for
+//! them), callers must not claim reference authentication: the CLI's
+//! `UnsignedOnly` path passes `references_authenticated = false`, and such
+//! observations stay unqualified with an `unverified_references` limitation
+//! even from a verified emitter.
 
 use crate::ingest::SignatureStatus;
 use serde_json::{Value, json};
@@ -62,8 +73,9 @@ fn well_formed(s: &str) -> bool {
 /// observation boundary and recorded on its `observation.recorded` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Qualification {
-    /// True only when every required reference is present and well-formed and
-    /// the producer identity was established (an authenticated emitter).
+    /// True only when every required reference is present and well-formed,
+    /// the producer identity was established (an authenticated emitter), and
+    /// the references themselves were authenticated.
     pub qualified: bool,
     /// The source name the emitter *claimed*, kept separate from the identity
     /// the boundary established.
@@ -90,8 +102,20 @@ impl Qualification {
     }
 
     /// The recorded qualification note, as an independent reader reads it back
-    /// from the observation row.
+    /// from the observation row. An absent note (a row recorded before
+    /// qualification existed) is explicitly unavailable: unqualified,
+    /// `unsigned`, with a `qualification_unavailable` limitation. Historical
+    /// authentication is never inferred from its absence.
     pub fn from_json(v: &Value) -> Self {
+        if !v.is_object() || v.get("qualified").is_none() {
+            return Self {
+                qualified: false,
+                claimed_source: v["claimed_source"].as_str().map(str::to_owned),
+                producer_standing: "unsigned",
+                limitations: vec!["qualification_unavailable".into()],
+                references: v.get("references").cloned().unwrap_or(Value::Null),
+            };
+        }
         Self {
             qualified: v["qualified"].as_bool().unwrap_or(false),
             claimed_source: v["claimed_source"].as_str().map(str::to_owned),
@@ -127,26 +151,34 @@ pub fn producer_standing(signature: &SignatureStatus) -> &'static str {
 /// Compute the qualification of one observation. `references` is the emitter's
 /// declared references extension (or `None` when absent); `event` is the
 /// interaction event whose claimed `source` is read separately from the
-/// boundary-established producer standing.
+/// boundary-established producer standing. `references_authenticated` must be
+/// true only when the references extension itself was authenticated (its
+/// values covered by the signature or another authenticated binding) -- a
+/// verified event signature alone does not cover the sibling extension, so
+/// it must not be passed as authentication for the references.
 pub fn qualify(
     references: Option<&Value>,
     event: &Value,
     signature: &SignatureStatus,
+    references_authenticated: bool,
 ) -> Qualification {
     let mut limitations: Vec<String> = Vec::new();
 
     // Every required reference present and well-formed; `showing` optional.
+    // Absent and present-but-malformed are distinct: a present non-string
+    // (e.g. `42`) is malformed, never silently treated as absent.
     let mut recorded: BTreeMap<&str, Value> = BTreeMap::new();
     for name in REQUIRED_REFERENCES.iter().chain(OPTIONAL_REFERENCES.iter()) {
-        let value = references.and_then(|r| r.get(*name));
-        match value.and_then(Value::as_str) {
-            Some(s) if well_formed(s) => {
-                recorded.insert(name, json!(s));
-            }
-            Some(_) => {
-                limitations.push(format!("malformed_reference:{name}"));
-                recorded.insert(name, Value::Null);
-            }
+        match references.and_then(|r| r.get(*name)) {
+            Some(value) => match value.as_str() {
+                Some(s) if well_formed(s) => {
+                    recorded.insert(name, json!(s));
+                }
+                _ => {
+                    limitations.push(format!("malformed_reference:{name}"));
+                    recorded.insert(name, Value::Null);
+                }
+            },
             None => {
                 if REQUIRED_REFERENCES.contains(name) {
                     limitations.push(format!("missing_reference:{name}"));
@@ -172,6 +204,14 @@ pub fn qualify(
     let standing = producer_standing(signature);
     if standing != "verified" {
         limitations.push("unverified_source_identity".into());
+    }
+
+    // The references are authenticated only when authentication explicitly
+    // covers them. The event signature's scope (`godspeed.interaction_event`
+    // alone) does not, so a verified emitter with uncovered references is
+    // still unqualified.
+    if !references_authenticated {
+        limitations.push("unverified_references".into());
     }
 
     Qualification {
@@ -215,11 +255,12 @@ mod tests {
     }
 
     #[test]
-    fn a_complete_reference_set_from_a_verified_producer_is_qualified() {
+    fn a_complete_authenticated_reference_set_from_a_verified_producer_is_qualified() {
         let q = qualify(
             Some(&refs()),
             &event("cognate-runtime"),
             &SignatureStatus::Verified,
+            true,
         );
         assert!(q.qualified, "{q:?}");
         assert!(q.limitations.is_empty(), "{q:?}");
@@ -239,6 +280,7 @@ mod tests {
             Some(&r),
             &event("cognate-runtime"),
             &SignatureStatus::Verified,
+            true,
         );
         assert!(!q.qualified);
         assert!(
@@ -259,6 +301,7 @@ mod tests {
             Some(&r),
             &event("cognate-runtime"),
             &SignatureStatus::Verified,
+            true,
         );
         assert!(!q.qualified);
         assert!(
@@ -270,7 +313,12 @@ mod tests {
 
     #[test]
     fn an_absent_references_extension_is_unqualified() {
-        let q = qualify(None, &event("cognate-runtime"), &SignatureStatus::Verified);
+        let q = qualify(
+            None,
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+            true,
+        );
         assert!(!q.qualified);
         assert!(
             q.limitations
@@ -286,6 +334,7 @@ mod tests {
             Some(&json!("not-an-object")),
             &event("cognate-runtime"),
             &SignatureStatus::Verified,
+            true,
         );
         assert!(!q.qualified);
         assert!(
@@ -306,7 +355,7 @@ mod tests {
             SignatureStatus::Unsigned,
             SignatureStatus::Unverified("no verifier".into()),
         ] {
-            let q = qualify(Some(&refs()), &event("cognate-runtime"), &standing);
+            let q = qualify(Some(&refs()), &event("cognate-runtime"), &standing, false);
             assert!(!q.qualified, "{q:?}");
             assert!(
                 q.limitations.contains(&"unverified_source_identity".into()),
@@ -323,12 +372,109 @@ mod tests {
             Some(&refs()),
             &json!({"source": {"system": "  "}}),
             &SignatureStatus::Verified,
+            true,
         );
         assert!(!q.qualified);
         assert!(
             q.limitations.contains(&"malformed_source_identity".into()),
             "{q:?}"
         );
+    }
+
+    #[test]
+    fn an_absent_qualification_note_is_explicitly_unavailable() {
+        // Rows recorded before qualification existed carry no note; a reader
+        // must not infer historical authentication from their absence.
+        for absent in [Value::Null, json!({})] {
+            let q = Qualification::from_json(&absent);
+            assert!(!q.qualified, "{q:?}");
+            assert_eq!(q.producer_standing, "unsigned", "{q:?}");
+            assert_eq!(q.claimed_source, None, "{q:?}");
+            assert!(
+                q.limitations.contains(&"qualification_unavailable".into()),
+                "{q:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_present_non_string_showing_is_malformed_not_absent() {
+        let mut r = refs();
+        r["showing"] = json!(42);
+        let q = qualify(
+            Some(&r),
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+            true,
+        );
+        assert!(!q.qualified, "{q:?}");
+        assert!(
+            q.limitations
+                .contains(&"malformed_reference:showing".into()),
+            "{q:?}"
+        );
+        // A present non-string required reference is malformed, not missing.
+        let mut r = refs();
+        r["criterion"] = json!(42);
+        let q = qualify(
+            Some(&r),
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+            true,
+        );
+        assert!(
+            q.limitations
+                .contains(&"malformed_reference:criterion".into()),
+            "{q:?}"
+        );
+        assert!(
+            !q.limitations
+                .contains(&"missing_reference:criterion".into()),
+            "{q:?}"
+        );
+        // An absent showing stays optional.
+        let mut r = refs();
+        r.as_object_mut().unwrap().remove("showing");
+        let q = qualify(
+            Some(&r),
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+            true,
+        );
+        assert!(
+            !q.limitations
+                .contains(&"malformed_reference:showing".into()),
+            "{q:?}"
+        );
+    }
+
+    #[test]
+    fn a_verified_event_signature_alone_does_not_authenticate_references() {
+        // The event signature covers only `godspeed.interaction_event`; the
+        // sibling references extension is outside that signed scope, so
+        // well-formed but uncovered reference strings must not qualify
+        // solely because the emitter signature verified.
+        let uncovered = json!({
+            "expectation": "question:does-not-exist",
+            "criterion": "crit:does-not-exist",
+            "run": "run:does-not-exist",
+            "instrument": "instrument:does-not-exist",
+            "invocation": "inv:does-not-exist",
+            "attempt": "attempt:does-not-exist",
+            "showing": "showing:does-not-exist"
+        });
+        let q = qualify(
+            Some(&uncovered),
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+            false,
+        );
+        assert!(!q.qualified, "{q:?}");
+        assert!(
+            q.limitations.contains(&"unverified_references".into()),
+            "{q:?}"
+        );
+        assert_eq!(q.producer_standing, "verified", "{q:?}");
     }
 
     #[test]

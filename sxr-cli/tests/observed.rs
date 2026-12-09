@@ -368,7 +368,7 @@ fn observation_references_are_carried_and_qualified_or_limited() {
     assert_eq!(q1["references"]["showing"], "showing:op-2");
     assert_eq!(
         q1["limitations"],
-        json!(["unverified_source_identity"]),
+        json!(["unverified_source_identity", "unverified_references"]),
         "{q1}"
     );
 
@@ -400,4 +400,59 @@ fn observation_references_are_carried_and_qualified_or_limited() {
             .unwrap()
             .contains(&json!("missing_reference:instrument"))
     );
+
+    // Replay of r2 carrying (conflicting) complete references: the ledger
+    // returns the original row, so the result must report the stored
+    // qualification -- not the newly computed one -- and append nothing.
+    let replay_file = tmp.path().join("replay.ndjson");
+    std::fs::write(&replay_file, line_with_refs(&ext("r2", 2), &refs())).unwrap();
+    let replay = sxr(
+        tmp.path(),
+        &[
+            "observed",
+            "ingest",
+            "--repo",
+            &repo_id,
+            "--file",
+            replay_file.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        replay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    let replay_out: Value = serde_json::from_slice(&replay.stdout).unwrap();
+    let replay_results = replay_out["ingest"]["results"].as_array().unwrap();
+    assert_eq!(
+        replay_results[0]["qualified"], q2["qualified"],
+        "replay must return the stored qualification: {replay_out}"
+    );
+    assert_eq!(
+        replay_results[0]["limitations"], q2["limitations"],
+        "replay must return the stored limitations: {replay_out}"
+    );
+    let rows_after_replay = Ledger::open(&db, &repo_id, LedgerConfig::default())
+        .unwrap()
+        .read_all()
+        .unwrap();
+    assert_eq!(
+        rows_after_replay
+            .iter()
+            .filter(|r| r.record_kind == "observation.recorded")
+            .count(),
+        2,
+        "conflicting replay must not append a new observation row"
+    );
+    let stored_q2_row = rows_after_replay
+        .iter()
+        .find(|r| {
+            r.record_kind == "observation.recorded" && r.payload.contains("\"record_id\":\"r2\"")
+        })
+        .unwrap();
+    let stored_q2: Value =
+        serde_json::from_str::<Value>(&stored_q2_row.payload).unwrap()["extensions"]
+            [QUALIFICATION_NOTE_KEY]
+            .clone();
+    assert_eq!(stored_q2, q2, "the original row must be preserved");
 }
