@@ -16,6 +16,7 @@ use sxr_observed::ingest::{
     EXTENSION_KEY, EventValidator, EvidenceIndex, INGEST_NOTE_KEY, REJECTION_NOTE_KEY,
     UnsignedOnly, classify,
 };
+use sxr_observed::qualification::{self, QUALIFICATION_NOTE_KEY, REFERENCES_KEY};
 use sxr_observed::revision;
 use sxr_observed::tail::ExpectedHead;
 
@@ -50,12 +51,21 @@ pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
                     .as_str()
                     .unwrap_or("unscoped");
                 let key = acc.event["declaration_key"].as_str().unwrap_or_default();
+                // The measurement's immutable references ride on the ingest
+                // envelope as a RealityTrace-owned sibling extension; the
+                // qualification and its limitations are computed here, at the
+                // authenticated observation boundary, and recorded on the row.
+                let references = candidate
+                    .get("extensions")
+                    .and_then(|e| e.get(REFERENCES_KEY));
+                let q = qualification::qualify(references, &acc.event, &acc.signature);
                 let sections = json!({
                     "observations": [{"observation_id": oid, "scope": format!("run:{run}")}],
                     "extensions": {
                         EXTENSION_KEY: acc.event,
                         INGEST_NOTE_KEY: {"accepted": true, "signature_status": acc.signature.as_str(),
                                           "occurrence_id": acc.occurrence_id},
+                        QUALIFICATION_NOTE_KEY: q.to_json(),
                     },
                 });
                 let subject_refs = vec![
@@ -84,7 +94,8 @@ pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
                     &env,
                 )?;
                 results.push(json!({"line": n + 1, "status": "accepted", "occurrence_id": acc.occurrence_id,
-                    "signature_status": acc.signature.as_str(), "position": ledger_io::ledger_position_json(&pos)}));
+                    "signature_status": acc.signature.as_str(), "qualified": q.qualified,
+                    "limitations": q.limitations, "position": ledger_io::ledger_position_json(&pos)}));
             }
             Err(rej) => {
                 any_rejected = true;

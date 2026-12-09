@@ -66,6 +66,26 @@ fn line(e: &Value) -> String {
         .to_string()
 }
 
+/// The measurement references an emitter supplies alongside the interaction event.
+fn refs() -> Value {
+    json!({
+        "expectation": "question:q1",
+        "criterion": "crit:config-parses",
+        "run": "run:42",
+        "instrument": "instrument:json-check",
+        "invocation": "inv:op-2",
+        "attempt": "attempt:op-2",
+        "showing": "showing:op-2"
+    })
+}
+
+/// An envelope carrying the interaction event plus the measurement references.
+fn line_with_refs(e: &Value, refs: &Value) -> String {
+    json!({"envelope_kind": "execution_trace",
+        "extensions": {"godspeed.interaction_event": e, "sxr.observation_references": refs}})
+    .to_string()
+}
+
 fn derive(xdg: &Path, repo_id: &str, extra: &[&str]) -> Output {
     let mut a = vec![
         "observed",
@@ -248,5 +268,136 @@ fn ingest_records_rejections_and_derive_is_deterministic_bounded_and_tamper_evid
         String::from_utf8_lossy(&t.stderr).contains("CHAIN_VERIFY_FAILED"),
         "{}",
         String::from_utf8_lossy(&t.stderr)
+    );
+}
+
+/// #213: an observation carries the measurement's immutable references, and its
+/// qualification and limitation facts are recorded at the authenticated
+/// observation boundary and readable through the existing read path. A missing
+/// reference is exposed as unqualified; an unsigned (merely-claimed) producer
+/// identity never counts as standing.
+#[test]
+fn observation_references_are_carried_and_qualified_or_limited() {
+    use sxr_observed::qualification::QUALIFICATION_NOTE_KEY;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    git_repo(&repo);
+    let enrolled = sxr(
+        tmp.path(),
+        &["repo", "enroll", repo.to_str().unwrap(), "--json"],
+    );
+    assert!(enrolled.status.success());
+    let repo_id = serde_json::from_slice::<Value>(&enrolled.stdout).unwrap()["repo_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let db = tmp
+        .path()
+        .join("data/sxr/repos")
+        .join(&repo_id)
+        .join("ledger.db");
+    {
+        let mut l = Ledger::open(&db, &repo_id, LedgerConfig::default()).unwrap();
+        for r in ["r1", "r2"] {
+            l.append(&PendingEntry {
+                record_kind: "evidence.recorded".into(),
+                idempotency_key: Some(format!("ev-{r}")),
+                subject_refs: vec![],
+                payload: json!({"evidence": [{"evidence_id": format!("evidence:recorded:{r}")}]})
+                    .to_string(),
+                entry_ulid: None,
+                committed_at: None,
+            })
+            .unwrap();
+        }
+    }
+
+    // r1 carries every reference; r2 is missing the instrument reference.
+    let mut incomplete = refs();
+    incomplete.as_object_mut().unwrap().remove("instrument");
+    let input = [
+        line_with_refs(&ext("r1", 1), &refs()),
+        line_with_refs(&ext("r2", 2), &incomplete),
+    ]
+    .join("\n");
+    let f = tmp.path().join("events.ndjson");
+    std::fs::write(&f, input).unwrap();
+    let ing = sxr(
+        tmp.path(),
+        &[
+            "observed",
+            "ingest",
+            "--repo",
+            &repo_id,
+            "--file",
+            f.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        ing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ing.stderr)
+    );
+
+    // The facts are recorded on the observation rows an independent reader reads
+    // back through the existing ledger read path.
+    let rows = Ledger::open(&db, &repo_id, LedgerConfig::default())
+        .unwrap()
+        .read_all()
+        .unwrap();
+    let note_of = |record_id: &str| -> Value {
+        let row = rows
+            .iter()
+            .find(|r| {
+                r.record_kind == "observation.recorded"
+                    && r.payload.contains(&format!("sea-forge:{record_id}"))
+                    && r.payload
+                        .contains(&format!("\"record_id\":\"{record_id}\""))
+            })
+            .unwrap_or_else(|| panic!("no observation row for {record_id}"));
+        serde_json::from_str::<Value>(&row.payload).unwrap()["extensions"][QUALIFICATION_NOTE_KEY]
+            .clone()
+    };
+    let q1 = note_of("r1");
+    assert_eq!(q1["qualified"], false, "{q1}");
+    assert_eq!(q1["claimed_source"], "sea-forge");
+    assert_eq!(q1["producer_standing"], "unsigned");
+    assert_eq!(q1["references"]["criterion"], "crit:config-parses");
+    assert_eq!(q1["references"]["attempt"], "attempt:op-2");
+    assert_eq!(q1["references"]["showing"], "showing:op-2");
+    assert_eq!(
+        q1["limitations"],
+        json!(["unverified_source_identity"]),
+        "{q1}"
+    );
+
+    let q2 = note_of("r2");
+    assert_eq!(q2["references"]["instrument"], Value::Null, "{q2}");
+    assert!(
+        q2["limitations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("missing_reference:instrument")),
+        "{q2}"
+    );
+
+    // Derive exposes the same facts through its read path.
+    let d = derive(tmp.path(), &repo_id, &[]);
+    assert!(d.status.success(), "{}", String::from_utf8_lossy(&d.stderr));
+    let doc: Value = serde_json::from_slice(&d.stdout).unwrap();
+    let qs = doc["qualifications"].as_array().unwrap();
+    assert_eq!(qs.len(), 2, "{doc}");
+    let by_id = |id: &str| qs.iter().find(|q| q["occurrence_id"] == json!(id)).unwrap();
+    assert_eq!(
+        by_id("sea-forge:r1")["references"]["criterion"],
+        "crit:config-parses"
+    );
+    assert_eq!(by_id("sea-forge:r1")["producer_standing"], "unsigned");
+    assert!(
+        by_id("sea-forge:r2")["limitations"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("missing_reference:instrument"))
     );
 }

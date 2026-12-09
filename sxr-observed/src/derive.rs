@@ -10,6 +10,7 @@ use crate::canon;
 use crate::ingest::{
     EXTENSION_KEY, EventValidator, EvidenceIndex, Hints, INGEST_NOTE_KEY, REJECTION_NOTE_KEY,
 };
+use crate::qualification::{QUALIFICATION_NOTE_KEY, Qualification};
 use crate::tail::{self, ExpectedHead};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -223,6 +224,10 @@ pub fn derive(rows: &[LedgerRow], opts: &Options) -> Result<Derived, ObservedErr
 
     let mut occs: Vec<Occ> = Vec::new();
     let mut seen_ids = BTreeSet::new();
+    // Qualification and limitation facts, per included observation, so an
+    // independent reader can match the observation to its references and see
+    // whether it is qualified (#213).
+    let mut qualifications: Vec<Value> = Vec::new();
     let (mut rejected, mut unverified): (Vec<&str>, Vec<&str>) = (vec![], vec![]);
     for row in window {
         let Some(payload) = parse_payload(row) else {
@@ -267,6 +272,16 @@ pub fn derive(rows: &[LedgerRow], opts: &Options) -> Result<Derived, ObservedErr
                 if !seen_ids.insert(id.clone()) {
                     continue;
                 }
+                let mut qual =
+                    Qualification::from_json(&payload["extensions"][QUALIFICATION_NOTE_KEY]);
+                qualifications.push(json!({
+                    "occurrence_id": id,
+                    "qualified": qual.qualified,
+                    "claimed_source": qual.claimed_source,
+                    "producer_standing": qual.producer_standing,
+                    "limitations": std::mem::take(&mut qual.limitations),
+                    "references": qual.references,
+                }));
                 let key = ext["declaration_key"].as_str().unwrap_or_default();
                 let declared = opts.declared_keys.as_ref().is_none_or(|d| d.contains(key));
                 let (node_id, semantic_ref) = if declared {
@@ -319,6 +334,12 @@ pub fn derive(rows: &[LedgerRow], opts: &Options) -> Result<Derived, ObservedErr
         }
     }
     occs.sort_by(|a, b| a.id.cmp(&b.id));
+    qualifications.sort_by(|a, b| {
+        a["occurrence_id"]
+            .as_str()
+            .unwrap_or_default()
+            .cmp(b["occurrence_id"].as_str().unwrap_or_default())
+    });
 
     let nodes = build_nodes(&occs);
     let edges = build_edges(&occs);
@@ -403,6 +424,7 @@ pub fn derive(rows: &[LedgerRow], opts: &Options) -> Result<Derived, ObservedErr
     doc.insert("representation_hash".into(), json!(representation_hash));
     doc.insert("input_set_sha256".into(), json!(input_set_hash));
     doc.insert("window".into(), window_doc);
+    doc.insert("qualifications".into(), json!(qualifications));
     doc.insert("representation".into(), representation.clone());
     let document = Value::Object(doc);
     let canonical = canon::canonical(&document)?;
