@@ -19,11 +19,18 @@
 //! degrade to `Ok(Unverified(..))` — the event is still ingested as an
 //! unqualified observation, never rejected and never qualified. Signing exists
 //! only in tests (fixed seed); production paths verify only.
+//!
+//! Weak-key posture (fail-closed, both halves): verification is strict
+//! ([`VerifyingKey::verify_strict`], which rejects small-order `R`/`A`), and
+//! trust entries with weak/small-order public keys (e.g. the identity point,
+//! under which `R`=identity, `S`=0 "verifies" for any message) are rejected
+//! at load. A verifier constructed directly with a weak key still refuses it
+//! at check time.
 
 use crate::canon;
 use crate::ingest::{SignatureCheck, SignatureOutcome, SignatureStatus};
 use base64::{Engine, engine::general_purpose::STANDARD as B64};
-use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -71,8 +78,10 @@ pub struct TrustedEmitter {
 
 impl TrustedEmitter {
     /// Validate one trust entry. `public_key_b64` must be standard base64 of
-    /// exactly 32 bytes forming a valid Ed25519 public key, and `alg` must be
-    /// the pinned algorithm.
+    /// exactly 32 bytes forming a valid, non-weak Ed25519 public key, and
+    /// `alg` must be the pinned algorithm. Weak/small-order keys (e.g. the
+    /// identity point) are rejected: under such a key a forged signature
+    /// (`R`=identity, `S`=0) would verify for any message.
     pub fn new(
         key_id: &str,
         alg: &str,
@@ -92,8 +101,11 @@ impl TrustedEmitter {
             .as_slice()
             .try_into()
             .map_err(|_| format!("public_key must decode to 32 bytes, got {}", decoded.len()))?;
-        VerifyingKey::from_bytes(&public_key)
+        let verifying_key = VerifyingKey::from_bytes(&public_key)
             .map_err(|e| format!("public_key is not a valid Ed25519 key: {e}"))?;
+        if verifying_key.is_weak() {
+            return Err("public_key is a weak/small-order Ed25519 point".into());
+        }
         if source_system.is_some_and(str::is_empty) {
             return Err("source_system pin must be non-empty when present".into());
         }
@@ -180,7 +192,10 @@ fn verify_b64(key: &VerifyingKey, sig_b64: &str, message: &[u8]) -> bool {
     let Ok(sig_bytes) = <[u8; 64]>::try_from(decoded.as_slice()) else {
         return false;
     };
-    key.verify(message, &Signature::from_bytes(&sig_bytes))
+    // Strict verification: rejects small-order R/A and non-canonical inputs
+    // that the plain equation check would accept (e.g. R=identity, S=0 under
+    // a weak key verifies for any message non-strictly).
+    key.verify_strict(message, &Signature::from_bytes(&sig_bytes))
         .is_ok()
 }
 
@@ -237,6 +252,11 @@ impl SignatureCheck for TrustedKeyVerifier {
         let Ok(verifying_key) = VerifyingKey::from_bytes(&trusted.public_key) else {
             return Ok(unverified(format!("invalid public key for {key_id:?}")));
         };
+        // Defense in depth for verifiers constructed without load-time
+        // validation (public fields): a weak key can never establish standing.
+        if verifying_key.is_weak() {
+            return Ok(unverified(format!("weak public key for {key_id:?}")));
+        }
         let stripped = event_without_emitter(event);
         let Ok(event_bytes) = canon::canonical(&stripped) else {
             return Ok(unverified("event is outside the canonical domain".into()));

@@ -24,8 +24,8 @@ use sxr_observed::ingest::{
 };
 use sxr_observed::qualification::{REFERENCES_KEY, qualify};
 use sxr_observed::trusted::{
-    BINDING_SCOPE, PINNED_ALG, REFERENCES_BINDING_KEY, TrustedKeyVerifier, binding_payload,
-    event_without_emitter,
+    BINDING_SCOPE, PINNED_ALG, REFERENCES_BINDING_KEY, TrustedEmitter, TrustedKeyVerifier,
+    binding_payload, event_without_emitter,
 };
 
 const WORLD: &str =
@@ -417,6 +417,64 @@ fn canonicalisation_refused_references_are_unverified_never_rejected() {
         .unwrap();
     assert_eq!(outcome.status, SignatureStatus::Verified);
     assert!(!outcome.references_authenticated);
+}
+
+/// The identity-point encoding: a weak (small-order) Ed25519 public key.
+const IDENTITY_POINT_KEY: [u8; 32] = {
+    let mut k = [0u8; 32];
+    k[0] = 1;
+    k
+};
+
+#[test]
+fn weak_public_keys_are_rejected_at_trust_load() {
+    // Identity point: with R=identity and S=0 a signature "verifies" for any
+    // message under non-strict verification, so this key must never load.
+    let identity_b64 = B64.encode(IDENTITY_POINT_KEY);
+    assert!(
+        TrustedEmitter::new(KEY_ID, PINNED_ALG, &identity_b64, None).is_err(),
+        "identity-point key must be rejected"
+    );
+    let tj = json!({"emitters": [{"key_id": KEY_ID, "alg": PINNED_ALG,
+                                   "public_key": identity_b64}]});
+    assert!(
+        TrustedKeyVerifier::from_trusted_json(&tj).is_err(),
+        "identity-point trust entry must be rejected: {tj}"
+    );
+    // The all-zero encoding is another small-order point.
+    let zero_b64 = B64.encode([0u8; 32]);
+    assert!(
+        TrustedEmitter::new(KEY_ID, PINNED_ALG, &zero_b64, None).is_err(),
+        "all-zero (small-order) key must be rejected"
+    );
+}
+
+#[test]
+fn forged_signature_under_a_weak_key_does_not_verify_even_when_constructed_directly() {
+    // Bypass load-time validation by constructing the entry directly (public
+    // fields): strict verification must still refuse the forgery.
+    let weak = TrustedKeyVerifier::new([TrustedEmitter {
+        key_id: KEY_ID.to_owned(),
+        alg: PINNED_ALG.to_owned(),
+        public_key: IDENTITY_POINT_KEY,
+        source_system: None,
+    }]);
+    // Forged signature: R = identity encoding, S = 0. Under the identity
+    // public key this satisfies the equation for ANY message.
+    let mut forged = [0u8; 64];
+    forged[0] = 1;
+    let forged_b64 = B64.encode(forged);
+    let mut ext = event("r1", 1);
+    ext["emitter"] = json!({"signature": {"key_id": KEY_ID, "alg": PINNED_ALG, "sig": forged_b64}});
+    let r = refs();
+    let b = json!({"key_id": KEY_ID, "alg": PINNED_ALG, "sig": forged_b64});
+    let acc = classify_signed(&envelope(&ext, Some(&r), Some(&b)), &weak);
+    assert_eq!(
+        acc.signature.as_str(),
+        "unverified",
+        "forgery must not verify"
+    );
+    assert!(!acc.references_authenticated);
 }
 
 #[test]

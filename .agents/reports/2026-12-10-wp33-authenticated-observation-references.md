@@ -79,6 +79,18 @@ alongside workspace sha2 0.10.9); no existing locked crate removed/changed.
   (`wp33` + `observed` suites as of submission; env-var CLI test added after,
   verified locally).
 
+## Post-review fix (CodeRabbit thread, PR #27)
+
+Weak-key forgery closed, fail-closed both halves: `verify_b64` now uses
+`verify_strict` (rejects small-order `R`/`A`), trust-entry load rejects
+`VerifyingKey::is_weak()` public keys (identity point etc.) via the existing
+hard-error path, and `check()` re-refuses weak keys for directly-constructed
+verifiers. Red-first tests in `wp33.rs`:
+`weak_public_keys_are_rejected_at_trust_load`,
+`forged_signature_under_a_weak_key_does_not_verify_even_when_constructed_directly`
+(forged `R`=identity, `S`=0 verified under the old code; now unverified).
+Golden-vector signatures still verify (14/14 wp33 tests).
+
 ## Deferred / out of scope
 
 - Revocation retroactivity: removing a key from the trust file affects only
