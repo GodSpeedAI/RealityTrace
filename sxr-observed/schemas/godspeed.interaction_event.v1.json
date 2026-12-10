@@ -230,7 +230,7 @@
       "properties": {
         "signature": {
           "type": "object",
-          "description": "Workload-identity signature over the canonical extension (RFC 8785, CEP-0008 \u00a716.5) with emitter.signature removed. Required from WP-33; absent before.",
+          "description": "Workload-identity signature over the canonical extension (RFC 8785, CEP-0008 \u00a716.5) with emitter removed (CEP profile reading; WP-33/Q53). Required from WP-33; absent before.",
           "additionalProperties": false,
           "required": [
             "key_id",
