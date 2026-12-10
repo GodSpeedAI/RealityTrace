@@ -114,26 +114,51 @@ impl SignatureStatus {
     }
 }
 
-/// Signature-check hook. `Err` rejects the event (`INGEST_REJECTED_SIGNATURE`).
-/// The signature is over the canonical extension without `emitter`
-/// (CEP-0008 section 16.5); WP-33 supplies a real implementation.
-pub trait SignatureCheck {
-    fn check(&self, event: &Value) -> Result<SignatureStatus, String>;
+/// The outcome of a signature check: the event's signature status, and
+/// whether the sibling references were authenticated (WP-33: covered by the
+/// same-key references binding — a verified event signature alone never
+/// authenticates the references).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignatureOutcome {
+    pub status: SignatureStatus,
+    pub references_authenticated: bool,
 }
 
-/// S1 default: accepts explicitly unsigned events and records them as
-/// `unsigned`; a present signature it cannot check is `unverified`.
+/// Signature-check hook. `Err` rejects the event (`INGEST_REJECTED_SIGNATURE`).
+/// The event signature is over the canonical extension without `emitter`
+/// (CEP-0008 section 16.5); the WP-33 verifier (`crate::trusted`) also checks
+/// the same-key references binding against `references`/`binding` here. The
+/// real verifier never errs: crypto failures degrade to `Unverified`.
+pub trait SignatureCheck {
+    fn check(
+        &self,
+        event: &Value,
+        references: Option<&Value>,
+        binding: Option<&Value>,
+    ) -> Result<SignatureOutcome, String>;
+}
+
+/// Legacy default (no trust configured): accepts explicitly unsigned events
+/// and records them as `unsigned`; a present signature it cannot check is
+/// `unverified`. References are never authenticated on this path.
 pub struct UnsignedOnly;
 
 impl SignatureCheck for UnsignedOnly {
-    fn check(&self, event: &Value) -> Result<SignatureStatus, String> {
-        if event["emitter"]["signature"].is_object() {
-            Ok(SignatureStatus::Unverified(
-                "no signature verifier configured".into(),
-            ))
+    fn check(
+        &self,
+        event: &Value,
+        _references: Option<&Value>,
+        _binding: Option<&Value>,
+    ) -> Result<SignatureOutcome, String> {
+        let status = if event["emitter"]["signature"].is_object() {
+            SignatureStatus::Unverified("no signature verifier configured".into())
         } else {
-            Ok(SignatureStatus::Unsigned)
-        }
+            SignatureStatus::Unsigned
+        };
+        Ok(SignatureOutcome {
+            status,
+            references_authenticated: false,
+        })
     }
 }
 
@@ -221,6 +246,8 @@ pub struct Accepted {
     /// The extension object, untouched.
     pub event: Value,
     pub signature: SignatureStatus,
+    /// True only when the references were authenticated (WP-33 binding).
+    pub references_authenticated: bool,
     /// `<system>:<record_id>` (E section 2).
     pub occurrence_id: String,
 }
@@ -282,9 +309,15 @@ pub fn classify(
     if !errors.is_empty() {
         return Err(reject(RejectCode::Schema, errors.join("; ")));
     }
-    let status = signature
-        .check(ext)
+    // The sibling references and their WP-33 binding ride on the envelope
+    // beside the extension; the hook sees them here, at the boundary.
+    let extensions = envelope.get("extensions");
+    let references = extensions.and_then(|e| e.get(crate::qualification::REFERENCES_KEY));
+    let binding = extensions.and_then(|e| e.get(crate::trusted::REFERENCES_BINDING_KEY));
+    let outcome = signature
+        .check(ext, references, binding)
         .map_err(|m| reject(RejectCode::Signature, m))?;
+    let status = outcome.status;
     let system = ext["source"]["system"].as_str().unwrap_or_default();
     let record_id = ext["source"]["record_id"].as_str().unwrap_or_default();
     if !evidence.resolves(record_id) {
@@ -296,6 +329,7 @@ pub fn classify(
     Ok(Accepted {
         event: ext.clone(),
         signature: status,
+        references_authenticated: outcome.references_authenticated,
         occurrence_id: format!("{system}:{record_id}"),
     })
 }

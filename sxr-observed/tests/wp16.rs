@@ -9,8 +9,8 @@ use sxr_core::LedgerRow;
 use sxr_ledger::ledger::{Ledger, LedgerConfig, PendingEntry};
 use sxr_observed::derive::{Options, Until, derive};
 use sxr_observed::ingest::{
-    EXTENSION_KEY, EventValidator, EvidenceIndex, SignatureCheck, SignatureStatus, UnsignedOnly,
-    classify, schema_file_sha256,
+    EXTENSION_KEY, EventValidator, EvidenceIndex, SignatureCheck, SignatureOutcome,
+    SignatureStatus, UnsignedOnly, classify, schema_file_sha256,
 };
 
 const WORLD: &str =
@@ -225,7 +225,12 @@ fn valid_event_is_accepted_and_unsigned_is_recorded_as_unsigned() {
 fn present_signature_without_a_verifier_is_unverified_and_a_failing_hook_rejects() {
     struct Refuse;
     impl SignatureCheck for Refuse {
-        fn check(&self, _: &Value) -> Result<SignatureStatus, String> {
+        fn check(
+            &self,
+            _: &Value,
+            _: Option<&Value>,
+            _: Option<&Value>,
+        ) -> Result<SignatureOutcome, String> {
             Err("bad signature".into())
         }
     }
