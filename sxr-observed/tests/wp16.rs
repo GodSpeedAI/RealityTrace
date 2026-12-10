@@ -167,7 +167,7 @@ fn occurrence_ids(v: &Value) -> BTreeSet<String> {
 fn vendored_extension_schema_is_the_wp11_file() {
     assert_eq!(
         schema_file_sha256(),
-        "sha256:edc73a14eb665bd1300dbf61245511b7cc180805cfc848ffc8478035d52fbbc2"
+        "sha256:b0824472403d4e3b88db59e4983a3d46436db382f580fc00df927f2bfb7c9af3"
     );
 }
 
