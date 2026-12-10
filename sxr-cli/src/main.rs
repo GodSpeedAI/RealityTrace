@@ -808,6 +808,18 @@ fn finish_text(text: String, out: Option<String>, code: i32) -> Result<Dispatch>
 }
 
 fn exit_for_error(e: &anyhow::Error) -> i32 {
+    // Anchor-validation failures classify by type, before any text
+    // matching: their messages echo user-supplied text that may contain
+    // the mapped substrings below (PR #29). Anchor-only; every other
+    // command keeps the substring mapping.
+    if e.downcast_ref::<commands::AnchorValidationError>()
+        .is_some()
+    {
+        return 2;
+    }
+    if e.downcast_ref::<commands::AnchorConflictError>().is_some() {
+        return 3;
+    }
     // Map known error contexts to §15 exit codes by message prefix.
     let msg = e.to_string();
     if msg.contains("CHAIN_VERIFY_FAILED") || msg.contains("TAIL_TRUNCATED") {

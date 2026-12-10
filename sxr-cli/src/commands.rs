@@ -1343,34 +1343,77 @@ pub fn evidence_create(
 // row, built and appended through the standard envelope/ledger path, whose
 // `evidence[].evidence_id` is exactly the id the host will cite.
 
+/// Usage-class validation failure of `evidence anchor` inputs (§15 exit
+/// 2). Typed so `main::exit_for_error` classifies it *before* its
+/// substring matching on diagnostic text: these messages echo
+/// user-supplied ids, types, and payload paths, which may themselves
+/// contain "not found", "CHAIN_VERIFY_FAILED", "precondition", … — that
+/// text must never reclassify a usage error as exit 3/5 (PR #29). Produced
+/// only by anchor validation; all other commands keep the text matching.
+#[derive(Debug)]
+pub struct AnchorValidationError(String);
+
+impl std::fmt::Display for AnchorValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AnchorValidationError {}
+
+/// Precondition failure of `evidence anchor`: the id is already anchored
+/// with a different payload/type (§15 exit 3). Typed for the same reason
+/// as [`AnchorValidationError`] — the message echoes the evidence id, so
+/// an id containing "CHAIN_VERIFY_FAILED" must still classify by this
+/// real cause (3), never by substring matching (5).
+#[derive(Debug)]
+pub struct AnchorConflictError(String);
+
+impl std::fmt::Display for AnchorConflictError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AnchorConflictError {}
+
 /// Fail-closed shape for an anchor token (evidence id / type): non-empty,
 /// no whitespace or control characters, so the id is one exact string the
 /// evidence index can resolve and echo back verbatim.
 fn validate_anchor_token(label: &str, value: &str) -> Result<()> {
     if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        bail!(
+        return Err(AnchorValidationError(format!(
             "invalid {label} {value:?}: must be non-empty with no whitespace or control characters"
-        );
+        ))
+        .into());
     }
     Ok(())
 }
 
 /// The `--payload` value: a JSON object, inline or read from a file
 /// (mirrors `observed propose --intended`). Absent payload is `null`,
-/// deliberately distinct from an explicit `{}` object.
+/// deliberately distinct from an explicit `{}` object. Every failure here
+/// is an anchor usage error (exit 2), classified by its real cause — a
+/// missing/unparseable/non-object payload — never by substrings in the
+/// echoed path or content (see [`AnchorValidationError`]).
 fn parse_anchor_payload(raw: Option<&str>) -> Result<Value> {
     let Some(raw) = raw else {
         return Ok(Value::Null);
     };
+    let usage = |message: String| anyhow::Error::new(AnchorValidationError(message));
     let parsed = serde_json::from_str::<Value>(raw)
         .or_else(|_| {
             let text = std::fs::read_to_string(raw)
-                .map_err(|e| anyhow!("read payload file {raw}: {e}"))?;
-            serde_json::from_str(&text).map_err(|e| anyhow!("parse payload file {raw}: {e}"))
+                .map_err(|e| format!("read payload file {raw}: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("parse payload file {raw}: {e}"))
         })
-        .map_err(|e| anyhow!("--payload is neither a JSON object nor a JSON file: {e}"))?;
+        .map_err(|e| {
+            usage(format!(
+                "--payload is neither a JSON object nor a JSON file: {e}"
+            ))
+        })?;
     if !parsed.is_object() {
-        bail!("--payload must be a JSON object");
+        return Err(usage("--payload must be a JSON object".into()));
     }
     Ok(parsed)
 }
@@ -1420,7 +1463,10 @@ pub fn evidence_anchor(
             .strip_prefix(prefix)
             .is_some_and(|rest| rest.is_empty())
         {
-            bail!("invalid --evidence-id {evidence_id:?}: nothing follows the {prefix:?} prefix");
+            return Err(AnchorValidationError(format!(
+                "invalid --evidence-id {evidence_id:?}: nothing follows the {prefix:?} prefix"
+            ))
+            .into());
         }
     }
     validate_anchor_token("--evidence-type", evidence_type)?;
@@ -1465,11 +1511,12 @@ pub fn evidence_anchor(
                 &pos,
             ));
         }
-        bail!(
+        return Err(AnchorConflictError(format!(
             "precondition failed: evidence_id {evidence_id:?} already anchored with a \
              different payload or type (anchor_sha256 {:?}); refusing to re-anchor",
             note["anchor_sha256"].as_str().unwrap_or("<none>")
-        );
+        ))
+        .into());
     }
 
     // The evidence item carries only schema-allowed fields (the CEP

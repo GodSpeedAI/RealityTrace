@@ -1038,6 +1038,83 @@ fn evidence_anchor_in_unenrolled_repo_fails_like_siblings() {
     assert_eq!(anchor_rows(&db, &repo_id).len(), 0);
 }
 
+/// PR #29 CodeRabbit: exit codes must not be reclassified by substrings in
+/// user-supplied text echoed into diagnostics. Anchor validation failures
+/// are usage errors (exit 2) by construction, whatever the id/type/path
+/// contains; conflict stays exit 3 and a valid token containing such a
+/// substring still succeeds.
+#[test]
+fn evidence_anchor_validation_errors_classify_exit2_despite_message_substrings() {
+    let (tmp, repo_id, db) = anchor_repo();
+    let usage_cases: Vec<(&str, Vec<&str>)> = vec![
+        // (evidence_id, extra args)
+        ("not found", vec![]),
+        ("CHAIN_VERIFY_FAILED x", vec![]),
+        ("evidence:recorded:hostx", vec!["--type", "not found"]),
+        (
+            "evidence:recorded:hostx",
+            vec!["--type", "CHAIN_VERIFY_FAILED x"],
+        ),
+        (
+            "evidence:recorded:hostx",
+            vec!["--evidence-type", "precondition failed"],
+        ),
+        // Payload-file errors are classified by their real cause: usage (2),
+        // even when the echoed path contains a mapped substring.
+        (
+            "evidence:recorded:hostx",
+            vec!["--payload", "not found.json"],
+        ),
+        (
+            "evidence:recorded:hostx",
+            vec!["--payload", "CHAIN_VERIFY_FAILED x.json"],
+        ),
+        (
+            "evidence:recorded:hostx",
+            vec!["--payload", "\"not found\""],
+        ),
+    ];
+    for (evidence_id, extra) in &usage_cases {
+        let out = anchor_cmd(tmp.path(), &repo_id, evidence_id, extra);
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "id={evidence_id:?} extra={extra:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            anchor_rows(&db, &repo_id).len(),
+            0,
+            "usage error for id={evidence_id:?} extra={extra:?} must not append"
+        );
+    }
+
+    // A *valid* single-token id containing a mapped substring succeeds.
+    let ok = anchor_cmd(tmp.path(), &repo_id, "CHAIN_VERIFY_FAILED", &[]);
+    assert!(
+        ok.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    assert_eq!(anchor_rows(&db, &repo_id).len(), 1);
+
+    // Conflicting re-anchor of that id is still a precondition (exit 3),
+    // classified by its real cause, not by message text.
+    let conflict = anchor_cmd(
+        tmp.path(),
+        &repo_id,
+        "CHAIN_VERIFY_FAILED",
+        &["--payload", "{\"criterion\":\"crit:other\"}"],
+    );
+    assert_eq!(
+        conflict.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&conflict.stderr)
+    );
+    assert_eq!(anchor_rows(&db, &repo_id).len(), 1);
+}
+
 #[test]
 fn evidence_anchor_enables_wp33_signed_trusted_qualified_ingest() {
     let (tmp, repo_id, _db) = anchor_repo();
