@@ -26,13 +26,14 @@
 //! Limitation (signed scope): the CEP-0008 §16.5 emitter signature covers
 //! only the canonical `godspeed.interaction_event` extension, not this
 //! sibling references extension. A verified event signature therefore
-//! establishes the producer standing for the event but does NOT authenticate
-//! the references. Until WP-33 supplies a verifier whose signed scope
-//! explicitly covers the references (or a separate authenticated binding for
-//! them), callers must not claim reference authentication: the CLI's
-//! `UnsignedOnly` path passes `references_authenticated = false`, and such
-//! observations stay unqualified with an `unverified_references` limitation
-//! even from a verified emitter.
+//! establishes the producer standing for the event but does NOT by itself
+//! authenticate the references. WP-33 (#215) supplies the separate
+//! authenticated binding (`sxr.observation_references_binding`, same key,
+//! scope `sxr.observation_references_binding.v1`; see `crate::trusted`):
+//! `references_authenticated` may be passed as true only when that verifier
+//! confirmed the binding. On the legacy `UnsignedOnly` path (no trust
+//! configured) it stays `false`, and such observations stay unqualified with
+//! an `unverified_references` limitation even from a verified emitter.
 
 use crate::ingest::SignatureStatus;
 use serde_json::{Value, json};
@@ -207,9 +208,9 @@ pub fn qualify(
     }
 
     // The references are authenticated only when authentication explicitly
-    // covers them. The event signature's scope (`godspeed.interaction_event`
-    // alone) does not, so a verified emitter with uncovered references is
-    // still unqualified.
+    // covers them (the WP-33 same-key binding). The event signature's scope
+    // (`godspeed.interaction_event` alone) does not, so a verified emitter
+    // with uncovered references is still unqualified.
     if !references_authenticated {
         limitations.push("unverified_references".into());
     }

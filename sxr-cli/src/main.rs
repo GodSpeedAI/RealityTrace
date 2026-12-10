@@ -126,6 +126,11 @@ enum ObservedCmds {
         /// NDJSON file, or `-` for stdin.
         #[arg(long)]
         file: String,
+        /// WP-33 trusted-emitters file (operator-provisioned, never inside
+        /// the enrolled repo); else REALITYTRACE_TRUSTED_EMITTERS /
+        /// SXR_TRUSTED_EMITTERS. Unconfigured keeps legacy unsigned ingest.
+        #[arg(long)]
+        trusted_emitters: Option<String>,
     },
     /// Derive the observed representation from the verified ledger. Read-only.
     /// Fails with CHAIN_VERIFY_FAILED if the hash chain does not verify.
@@ -1045,7 +1050,11 @@ fn dispatch(ctx: &Ctx, cmd: Command) -> Result<Dispatch> {
         Command::Explain(c) => commands::explain(ctx, &c.record_id)?,
         Command::Context(c) => commands::context(ctx, &c.repo, &c.failure)?,
         Command::Observed(c) => match c {
-            ObservedCmds::Ingest { repo, file } => {
+            ObservedCmds::Ingest {
+                repo,
+                file,
+                trusted_emitters,
+            } => {
                 let mut input = String::new();
                 if file == "-" {
                     std::io::Read::read_to_string(&mut std::io::stdin(), &mut input)?;
@@ -1053,7 +1062,12 @@ fn dispatch(ctx: &Ctx, cmd: Command) -> Result<Dispatch> {
                     input =
                         std::fs::read_to_string(&file).map_err(|e| anyhow!("read {file}: {e}"))?;
                 }
-                let (v, any_rejected) = observed::ingest(ctx, &repo, &input)?;
+                let (v, any_rejected) = observed::ingest(
+                    ctx,
+                    &repo,
+                    &input,
+                    trusted_emitters.as_deref().map(std::path::Path::new),
+                )?;
                 let out = output::output1("ingest", v);
                 return Ok(if any_rejected {
                     Dispatch::JsonExit(out, 4)

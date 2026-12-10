@@ -14,11 +14,12 @@ use sxr_observed::derive::{Options, Until, derive};
 use sxr_observed::df_cli::CliEvaluator;
 use sxr_observed::ingest::{
     EXTENSION_KEY, EventValidator, EvidenceIndex, INGEST_NOTE_KEY, REJECTION_NOTE_KEY,
-    UnsignedOnly, classify,
+    SignatureCheck, UnsignedOnly, classify,
 };
 use sxr_observed::qualification::{self, QUALIFICATION_NOTE_KEY, Qualification, REFERENCES_KEY};
 use sxr_observed::revision;
 use sxr_observed::tail::ExpectedHead;
+use sxr_observed::trusted::TrustedKeyVerifier;
 
 use crate::state::{self, Ctx};
 use crate::{envelopes, ledger_io};
@@ -29,7 +30,24 @@ fn sha_hex(s: &str) -> String {
 
 /// Classify and record every envelope in `input` (NDJSON, one per line).
 /// Returns the per-line results and whether any line was rejected.
-pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
+///
+/// `trusted_emitters` is the WP-33 `--trusted-emitters` flag (else
+/// `REALITYTRACE_TRUSTED_EMITTERS` / `SXR_TRUSTED_EMITTERS`): configured trust
+/// is loaded and validated before anything is appended — a configured but
+/// missing/malformed trust file is a hard error. Unconfigured keeps the
+/// legacy `UnsignedOnly` behaviour byte-identically.
+pub fn ingest(
+    ctx: &Ctx,
+    repo_id: &str,
+    input: &str,
+    trusted_emitters: Option<&Path>,
+) -> Result<(Value, bool)> {
+    let verifier = trusted_verifier(trusted_emitters)?;
+    let unsigned_only = UnsignedOnly;
+    let checker: &dyn SignatureCheck = match &verifier {
+        Some(v) => v,
+        None => &unsigned_only,
+    };
     let enrollment = state::require_enrollment(ctx, repo_id)?;
     let mut repo = ledger_io::open_repo_ledger(ctx, repo_id)?;
     let existing_rows = repo.ledger.read_all().map_err(|e| anyhow!("read: {e}"))?;
@@ -82,7 +100,7 @@ pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
     {
         let candidate: Value =
             serde_json::from_str(line).unwrap_or_else(|_| Value::String(line.into()));
-        match classify(&validator, &candidate, &evidence, &UnsignedOnly) {
+        match classify(&validator, &candidate, &evidence, checker) {
             Ok(acc) => {
                 let oid = format!("interaction:{}", &sha_hex(&acc.occurrence_id)[..24]);
                 let run = acc.event["correlation"]["run_id"]
@@ -93,15 +111,20 @@ pub fn ingest(ctx: &Ctx, repo_id: &str, input: &str) -> Result<(Value, bool)> {
                 // envelope as a RealityTrace-owned sibling extension; the
                 // qualification and its limitations are computed here, at the
                 // authenticated observation boundary, and recorded on the row.
-                // The references are not authenticated: the CEP §16.5 event
-                // signature covers only `godspeed.interaction_event`, not this
-                // sibling extension, and the `UnsignedOnly` path never
-                // verifies even that signature. Until WP-33 supplies a
-                // verifier covering the references, pass `false`.
+                // References are authenticated only when the WP-33 verifier
+                // confirmed the same-key binding over them
+                // (`acc.references_authenticated`); the legacy `UnsignedOnly`
+                // path (no trust configured) always reports false, keeping
+                // its behaviour unchanged.
                 let references = candidate
                     .get("extensions")
                     .and_then(|e| e.get(REFERENCES_KEY));
-                let q = qualification::qualify(references, &acc.event, &acc.signature, false);
+                let q = qualification::qualify(
+                    references,
+                    &acc.event,
+                    &acc.signature,
+                    acc.references_authenticated,
+                );
                 let sections = json!({
                     "observations": [{"observation_id": oid, "scope": format!("run:{run}")}],
                     "extensions": {
@@ -335,6 +358,42 @@ fn configured_binary(flag: Option<&Path>) -> Result<Option<std::path::PathBuf>> 
         );
     }
     Ok(Some(p))
+}
+
+/// The WP-33 trust file: `--trusted-emitters`, else the environment
+/// (`REALITYTRACE_TRUSTED_EMITTERS`, `SXR_TRUSTED_EMITTERS`). A configured
+/// path that is not a file is an error, never skipped (mirrors
+/// `configured_binary`); unconfigured means the legacy `UnsignedOnly` path.
+fn configured_trusted_emitters(flag: Option<&Path>) -> Result<Option<std::path::PathBuf>> {
+    let from_env = ["REALITYTRACE_TRUSTED_EMITTERS", "SXR_TRUSTED_EMITTERS"]
+        .iter()
+        .find_map(|k| std::env::var_os(k).filter(|v| !v.is_empty()));
+    let Some(p) = flag.map(Path::to_path_buf).or(from_env.map(Into::into)) else {
+        return Ok(None);
+    };
+    if !p.is_file() {
+        bail!(
+            "TRUSTED_EMITTERS_UNAVAILABLE: configured trusted-emitters file {} is not a file",
+            p.display()
+        );
+    }
+    Ok(Some(p))
+}
+
+/// Load and validate the configured trust file. Configured-but-malformed is a
+/// hard error raised before ingest appends anything; the file is
+/// operator-provisioned and must never live inside the enrolled repo.
+fn trusted_verifier(flag: Option<&Path>) -> Result<Option<TrustedKeyVerifier>> {
+    let Some(p) = configured_trusted_emitters(flag)? else {
+        return Ok(None);
+    };
+    let text = std::fs::read_to_string(&p)
+        .with_context(|| format!("read trusted emitters {}", p.display()))?;
+    let doc: Value = serde_json::from_str(&text)
+        .with_context(|| format!("parse trusted emitters {}", p.display()))?;
+    TrustedKeyVerifier::from_trusted_json(&doc)
+        .map(Some)
+        .map_err(|e| anyhow!("trusted emitters {}: {e}", p.display()))
 }
 
 /// Compare the observed representation with the declared expectations.

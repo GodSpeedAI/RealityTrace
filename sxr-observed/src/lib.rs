@@ -10,6 +10,7 @@ pub mod ingest;
 pub mod qualification;
 pub mod revision;
 pub mod tail;
+pub mod trusted;
 
 use std::fmt;
 
