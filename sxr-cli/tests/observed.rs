@@ -760,3 +760,311 @@ fn wp33_replay_returns_the_stored_qualification() {
         "replay must not append"
     );
 }
+
+// ------------------------------------------------- evidence anchor (#215)
+
+/// Enrolled repo with NO seeded evidence rows: the anchor command itself
+/// must mint the row `observed ingest` resolves against.
+fn anchor_repo() -> (tempfile::TempDir, String, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    git_repo(&repo);
+    let enrolled = sxr(
+        tmp.path(),
+        &["repo", "enroll", repo.to_str().unwrap(), "--json"],
+    );
+    assert!(enrolled.status.success(), "enroll failed");
+    let repo_id = serde_json::from_slice::<Value>(&enrolled.stdout).unwrap()["repo_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let db = tmp
+        .path()
+        .join("data/sxr/repos")
+        .join(&repo_id)
+        .join("ledger.db");
+    (tmp, repo_id, db)
+}
+
+fn anchor_cmd(xdg: &Path, repo_id: &str, evidence_id: &str, extra: &[&str]) -> Output {
+    let mut a = vec![
+        "evidence",
+        "anchor",
+        "--repo",
+        repo_id,
+        "--evidence-id",
+        evidence_id,
+    ];
+    a.extend_from_slice(extra);
+    sxr(xdg, &a)
+}
+
+fn anchor_rows(db: &Path, repo_id: &str) -> Vec<sxr_core::LedgerRow> {
+    Ledger::open(db, repo_id, LedgerConfig::default())
+        .unwrap()
+        .read_all()
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.record_kind == "evidence.recorded")
+        .collect()
+}
+
+#[test]
+fn evidence_anchor_mints_resolvable_row_and_unsigned_ingest_accepts() {
+    let (tmp, repo_id, db) = anchor_repo();
+    // Payload as a JSON file (the string form is exercised below).
+    let payload_file = tmp.path().join("anchor-payload.json");
+    std::fs::write(
+        &payload_file,
+        json!({"criterion": "crit:host", "run": "run:host"}).to_string(),
+    )
+    .unwrap();
+    let out = anchor_cmd(
+        tmp.path(),
+        &repo_id,
+        "evidence:recorded:host1",
+        &[
+            "--type",
+            "host_measurement",
+            "--payload",
+            payload_file.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["evidence_id"], "evidence:recorded:host1", "{v}");
+    assert_eq!(v["evidence_type"], "host_measurement", "{v}");
+    assert_eq!(v["record_kind"], "evidence.recorded", "{v}");
+    assert_eq!(v["already_committed"], false, "{v}");
+    assert!(
+        v["ledger_position"]["append_ordinal"].as_u64().is_some(),
+        "{v}"
+    );
+
+    // Exactly one evidence.recorded row, minted through the standard
+    // envelope path, whose evidence[].evidence_id matches the seeded
+    // shape EvidenceIndex reads.
+    let rows = anchor_rows(&db, &repo_id);
+    assert_eq!(rows.len(), 1);
+    let payload: Value = serde_json::from_str(&rows[0].payload).unwrap();
+    assert_eq!(payload["envelope_kind"], "evidence_packet", "{payload}");
+    assert!(
+        payload["envelope_id"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty()),
+        "{payload}"
+    );
+    let item = &payload["evidence"][0];
+    assert_eq!(item["evidence_id"], "evidence:recorded:host1", "{item}");
+    assert_eq!(item["evidence_type"], "host_measurement", "{item}");
+    assert_eq!(
+        payload["extensions"]["sxr.evidence_anchor"]["payload"],
+        json!({"criterion": "crit:host", "run": "run:host"}),
+        "{payload}"
+    );
+
+    // Unsigned observed ingest resolves source.record_id against the
+    // anchored row (via the stripped `evidence:recorded:` prefix).
+    let f = tmp.path().join("events.ndjson");
+    std::fs::write(&f, line(&ext("host1", 1))).unwrap();
+    let ing = sxr(
+        tmp.path(),
+        &[
+            "observed",
+            "ingest",
+            "--repo",
+            &repo_id,
+            "--file",
+            f.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        ing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ing.stderr)
+    );
+    let out_v: Value = serde_json::from_slice(&ing.stdout).unwrap();
+    let result = &out_v["ingest"]["results"].as_array().unwrap()[0];
+    assert_eq!(result["status"], "accepted", "{out_v}");
+    assert_eq!(result["signature_status"], "unsigned", "{out_v}");
+}
+
+#[test]
+fn evidence_anchor_replay_is_idempotent_and_conflicting_payload_is_refused() {
+    let (tmp, repo_id, db) = anchor_repo();
+    // Payload as an inline JSON string; --evidence-type spelling.
+    let extra = [
+        "--evidence-type",
+        "host_measurement",
+        "--payload",
+        "{\"criterion\":\"crit:host\"}",
+    ];
+    let first = anchor_cmd(tmp.path(), &repo_id, "evidence:recorded:host2", &extra);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let first_v: Value = serde_json::from_slice(&first.stdout).unwrap();
+    assert_eq!(first_v["already_committed"], false, "{first_v}");
+    let first_ordinal = first_v["ledger_position"]["append_ordinal"].clone();
+
+    // Exact replay: accepted no-op reporting the existing row.
+    let replay = anchor_cmd(tmp.path(), &repo_id, "evidence:recorded:host2", &extra);
+    assert!(
+        replay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    let replay_v: Value = serde_json::from_slice(&replay.stdout).unwrap();
+    assert_eq!(replay_v["already_committed"], true, "{replay_v}");
+    assert_eq!(
+        replay_v["ledger_position"]["append_ordinal"], first_ordinal,
+        "{replay_v}"
+    );
+    assert_eq!(
+        anchor_rows(&db, &repo_id).len(),
+        1,
+        "replay must not append"
+    );
+
+    // Same id, different payload: explicit refusal, nothing appended.
+    for conflicting in [
+        vec![
+            "--evidence-type",
+            "host_measurement",
+            "--payload",
+            "{\"criterion\":\"crit:other\"}",
+        ],
+        vec![
+            "--evidence-type",
+            "test_result",
+            "--payload",
+            "{\"criterion\":\"crit:host\"}",
+        ],
+        vec!["--evidence-type", "host_measurement"],
+    ] {
+        let out = anchor_cmd(
+            tmp.path(),
+            &repo_id,
+            "evidence:recorded:host2",
+            &conflicting,
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("already anchored"),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            anchor_rows(&db, &repo_id).len(),
+            1,
+            "conflicting anchor must not append"
+        );
+    }
+}
+
+#[test]
+fn evidence_anchor_refuses_invalid_ids_and_types() {
+    let (tmp, repo_id, db) = anchor_repo();
+    for bad_id in ["", " ", "a b", "a\tb", "evidence:", "evidence:recorded:"] {
+        let out = anchor_cmd(tmp.path(), &repo_id, bad_id, &[]);
+        assert!(
+            !out.status.success(),
+            "id {bad_id:?} must be refused: {}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+        assert_eq!(
+            anchor_rows(&db, &repo_id).len(),
+            0,
+            "invalid id {bad_id:?} must not append"
+        );
+    }
+    for bad_type in ["", " ", "a b"] {
+        let out = anchor_cmd(
+            tmp.path(),
+            &repo_id,
+            "evidence:recorded:host3",
+            &["--type", bad_type],
+        );
+        assert!(!out.status.success(), "type {bad_type:?} must be refused");
+        assert_eq!(anchor_rows(&db, &repo_id).len(), 0);
+    }
+    // Non-object payloads are refused too.
+    for bad_payload in ["[1,2]", "\"str\"", "not-json-or-a-file"] {
+        let out = anchor_cmd(
+            tmp.path(),
+            &repo_id,
+            "evidence:recorded:host3",
+            &["--payload", bad_payload],
+        );
+        assert!(
+            !out.status.success(),
+            "payload {bad_payload:?} must be refused"
+        );
+        assert_eq!(anchor_rows(&db, &repo_id).len(), 0);
+    }
+}
+
+#[test]
+fn evidence_anchor_in_unenrolled_repo_fails_like_siblings() {
+    let (tmp, repo_id, db) = anchor_repo();
+    let out = anchor_cmd(
+        tmp.path(),
+        "repo:does-not-exist",
+        "evidence:recorded:host4",
+        &[],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("not enrolled"),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(anchor_rows(&db, &repo_id).len(), 0);
+}
+
+#[test]
+fn evidence_anchor_enables_wp33_signed_trusted_qualified_ingest() {
+    let (tmp, repo_id, _db) = anchor_repo();
+    let anchored = anchor_cmd(tmp.path(), &repo_id, "evidence:recorded:hostsigned", &[]);
+    assert!(
+        anchored.status.success(),
+        "{}",
+        String::from_utf8_lossy(&anchored.stderr)
+    );
+    let trust = wp33_trust_file(tmp.path());
+    let f = tmp.path().join("signed.ndjson");
+    std::fs::write(&f, wp33_line("hostsigned", 1, &refs())).unwrap();
+    let ing = wp33_ingest(
+        tmp.path(),
+        &repo_id,
+        &f,
+        &["--trusted-emitters", trust.to_str().unwrap()],
+    );
+    assert!(
+        ing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ing.stderr)
+    );
+    let out: Value = serde_json::from_slice(&ing.stdout).unwrap();
+    let result = &out["ingest"]["results"].as_array().unwrap()[0];
+    assert_eq!(result["status"], "accepted", "{out}");
+    assert_eq!(result["signature_status"], "verified", "{out}");
+    assert_eq!(result["qualified"], true, "{out}");
+    assert_eq!(result["limitations"], json!([]), "{out}");
+}

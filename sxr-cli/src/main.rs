@@ -464,6 +464,28 @@ enum EvidenceCmds {
         #[arg(long)]
         direction: String,
     },
+    /// Anchor a host-measured evidence id (SEA-Forge#215): mint one
+    /// `evidence.recorded` row whose `evidence[].evidence_id` resolves for
+    /// `observed ingest`, so a host verifier's measurement can be ingested
+    /// without hand-writing ledger rows. Idempotent: the same id and
+    /// payload is a no-op reporting the existing row; the same id with a
+    /// different payload or type is refused (exit 3).
+    Anchor {
+        #[arg(long)]
+        repo: String,
+        /// Evidence id exactly as the ingested event's
+        /// `source.record_id` will cite it (e.g. `evidence:recorded:<r>`).
+        #[arg(long)]
+        evidence_id: String,
+        /// Evidence type recorded on the anchor. Defaults to "test_result".
+        #[arg(long = "evidence-type", alias = "type", default_value = "test_result")]
+        evidence_type: String,
+        /// Optional JSON object metadata (inline JSON or a JSON file),
+        /// stored verbatim on the anchor row; never consulted for
+        /// resolution, which reads only `evidence[].evidence_id`.
+        #[arg(long)]
+        payload: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -909,6 +931,18 @@ fn dispatch(ctx: &Ctx, cmd: Command) -> Result<Dispatch> {
                 hypothesis,
                 direction,
             } => commands::evidence_for_hypothesis(ctx, &run, &question, &hypothesis, &direction)?,
+            EvidenceCmds::Anchor {
+                repo,
+                evidence_id,
+                evidence_type,
+                payload,
+            } => commands::evidence_anchor(
+                ctx,
+                &repo,
+                &evidence_id,
+                &evidence_type,
+                payload.as_deref(),
+            )?,
         },
         Command::Residual(c) => match c {
             ResidualCmds::Compute {
