@@ -456,3 +456,307 @@ fn observation_references_are_carried_and_qualified_or_limited() {
             .clone();
     assert_eq!(stored_q2, q2, "the original row must be preserved");
 }
+
+// ------------------------------------------------------------ WP-33 (#215)
+
+/// WP-33 fixed test seed (bytes 0x01..=0x20); signing in tests only.
+const WP33_SEED: [u8; 32] = [
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26,
+    27, 28, 29, 30, 31, 32,
+];
+const WP33_KEY_ID: &str = "wl:wp33-test/1";
+
+fn wp33_sign(canonical_bytes: &str) -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD as B64};
+    use ed25519_dalek::{Signer, SigningKey};
+    B64.encode(
+        SigningKey::from_bytes(&WP33_SEED)
+            .sign(canonical_bytes.as_bytes())
+            .to_bytes(),
+    )
+}
+
+fn wp33_public_key_b64() -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD as B64};
+    use ed25519_dalek::SigningKey;
+    B64.encode(
+        SigningKey::from_bytes(&WP33_SEED)
+            .verifying_key()
+            .to_bytes(),
+    )
+}
+
+/// Envelope line: signed event + references + binding, all over the golden
+/// WP-33 payloads. Pass tampered refs (with the original binding) to model a
+/// post-signing modification.
+fn wp33_line(record_id: &str, seq: u64, refs_value: &Value) -> String {
+    use sxr_observed::trusted::{PINNED_ALG, binding_payload, event_without_emitter};
+    let mut e = ext(record_id, seq);
+    let sig = wp33_sign(&sxr_observed::canon::canonical(&e).unwrap());
+    e["emitter"] = json!({"signature": {"key_id": WP33_KEY_ID, "alg": PINNED_ALG, "sig": sig}});
+    let payload = binding_payload(&event_without_emitter(&e), &refs());
+    let bsig = wp33_sign(&sxr_observed::canon::canonical(&payload).unwrap());
+    let binding = json!({"key_id": WP33_KEY_ID, "alg": PINNED_ALG, "sig": bsig});
+    json!({"envelope_kind": "execution_trace",
+        "extensions": {"godspeed.interaction_event": e,
+                       "sxr.observation_references": refs_value,
+                       "sxr.observation_references_binding": binding}})
+    .to_string()
+}
+
+fn wp33_trust_file(dir: &Path) -> PathBuf {
+    let p = dir.join("trusted-emitters.json");
+    std::fs::write(
+        &p,
+        json!({"emitters": [{"key_id": WP33_KEY_ID, "alg": "ed25519",
+                              "public_key": wp33_public_key_b64(),
+                              "source_system": "sea-forge"}]})
+        .to_string(),
+    )
+    .unwrap();
+    p
+}
+
+/// Enrolled repo with evidence rows for r1/r2; returns (tmpdir, repo_id, db).
+fn wp33_repo() -> (tempfile::TempDir, String, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    git_repo(&repo);
+    let enrolled = sxr(
+        tmp.path(),
+        &["repo", "enroll", repo.to_str().unwrap(), "--json"],
+    );
+    assert!(enrolled.status.success(), "enroll failed");
+    let repo_id = serde_json::from_slice::<Value>(&enrolled.stdout).unwrap()["repo_id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let db = tmp
+        .path()
+        .join("data/sxr/repos")
+        .join(&repo_id)
+        .join("ledger.db");
+    {
+        let mut l = Ledger::open(&db, &repo_id, LedgerConfig::default()).unwrap();
+        for r in ["r1", "r2"] {
+            l.append(&PendingEntry {
+                record_kind: "evidence.recorded".into(),
+                idempotency_key: Some(format!("ev-{r}")),
+                subject_refs: vec![],
+                payload: json!({"evidence": [{"evidence_id": format!("evidence:recorded:{r}")}]})
+                    .to_string(),
+                entry_ulid: None,
+                committed_at: None,
+            })
+            .unwrap();
+        }
+    }
+    (tmp, repo_id, db)
+}
+
+fn wp33_ingest(xdg: &Path, repo_id: &str, file: &Path, extra: &[&str]) -> Output {
+    let mut args = vec![
+        "observed",
+        "ingest",
+        "--repo",
+        repo_id,
+        "--file",
+        file.to_str().unwrap(),
+    ];
+    args.extend_from_slice(extra);
+    sxr(xdg, &args)
+}
+
+fn wp33_observation_count(db: &Path, repo_id: &str) -> usize {
+    Ledger::open(db, repo_id, LedgerConfig::default())
+        .unwrap()
+        .read_all()
+        .unwrap()
+        .iter()
+        .filter(|r| r.record_kind == "observation.recorded")
+        .count()
+}
+
+#[test]
+fn wp33_signed_trusted_ingest_qualifies_the_observation() {
+    use sxr_observed::qualification::QUALIFICATION_NOTE_KEY;
+    let (tmp, repo_id, db) = wp33_repo();
+    let trust = wp33_trust_file(tmp.path());
+    let f = tmp.path().join("signed.ndjson");
+    std::fs::write(&f, wp33_line("r1", 1, &refs())).unwrap();
+    let ing = wp33_ingest(
+        tmp.path(),
+        &repo_id,
+        &f,
+        &["--trusted-emitters", trust.to_str().unwrap()],
+    );
+    assert!(
+        ing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ing.stderr)
+    );
+    let out: Value = serde_json::from_slice(&ing.stdout).unwrap();
+    let result = &out["ingest"]["results"].as_array().unwrap()[0];
+    assert_eq!(result["signature_status"], "verified", "{out}");
+    assert_eq!(result["qualified"], true, "{out}");
+    assert_eq!(result["limitations"], json!([]), "{out}");
+    // The recorded note is the SEA-acceptable shape.
+    let rows = Ledger::open(&db, &repo_id, LedgerConfig::default())
+        .unwrap()
+        .read_all()
+        .unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r.record_kind == "observation.recorded")
+        .unwrap();
+    let note = serde_json::from_str::<Value>(&row.payload).unwrap()["extensions"]
+        [QUALIFICATION_NOTE_KEY]
+        .clone();
+    assert_eq!(note["qualified"], true, "{note}");
+    assert_eq!(note["producer_standing"], "verified", "{note}");
+    assert_eq!(note["limitations"], json!([]), "{note}");
+}
+
+#[test]
+fn wp33_tampered_references_stay_verified_but_unqualified() {
+    let (tmp, repo_id, _db) = wp33_repo();
+    let trust = wp33_trust_file(tmp.path());
+    let mut tampered = refs();
+    tampered["criterion"] = json!("crit:forged");
+    let f = tmp.path().join("tampered.ndjson");
+    std::fs::write(&f, wp33_line("r1", 1, &tampered)).unwrap();
+    let ing = wp33_ingest(
+        tmp.path(),
+        &repo_id,
+        &f,
+        &["--trusted-emitters", trust.to_str().unwrap()],
+    );
+    assert!(
+        ing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ing.stderr)
+    );
+    let out: Value = serde_json::from_slice(&ing.stdout).unwrap();
+    let result = &out["ingest"]["results"].as_array().unwrap()[0];
+    assert_eq!(result["signature_status"], "verified", "{out}");
+    assert_eq!(result["qualified"], false, "{out}");
+    assert_eq!(
+        result["limitations"],
+        json!(["unverified_references"]),
+        "{out}"
+    );
+}
+
+#[test]
+fn wp33_trusted_emitters_env_var_configures_the_verifier() {
+    let (tmp, repo_id, _db) = wp33_repo();
+    let trust = wp33_trust_file(tmp.path());
+    let f = tmp.path().join("signed.ndjson");
+    std::fs::write(&f, wp33_line("r1", 1, &refs())).unwrap();
+    let ing = Command::new(PathBuf::from(env!("CARGO_BIN_EXE_realitytrace")))
+        .args([
+            "observed",
+            "ingest",
+            "--repo",
+            &repo_id,
+            "--file",
+            f.to_str().unwrap(),
+        ])
+        .env("XDG_DATA_HOME", tmp.path().join("data"))
+        .env("XDG_STATE_HOME", tmp.path().join("state"))
+        .env_remove("SXR_DAEMON_SOCKET")
+        .env("REALITYTRACE_TRUSTED_EMITTERS", &trust)
+        .output()
+        .expect("run realitytrace");
+    assert!(
+        ing.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ing.stderr)
+    );
+    let out: Value = serde_json::from_slice(&ing.stdout).unwrap();
+    let result = &out["ingest"]["results"].as_array().unwrap()[0];
+    assert_eq!(result["signature_status"], "verified", "{out}");
+    assert_eq!(result["qualified"], true, "{out}");
+}
+
+#[test]
+fn wp33_malformed_trust_file_is_a_hard_error_before_any_append() {
+    let (tmp, repo_id, db) = wp33_repo();
+    let f = tmp.path().join("signed.ndjson");
+    std::fs::write(&f, wp33_line("r1", 1, &refs())).unwrap();
+    for bad_content in [
+        "not json".to_string(),
+        json!({"emitters": [{"key_id": WP33_KEY_ID, "alg": "ed25519", "public_key": "AAAA"}]})
+            .to_string(),
+    ] {
+        let bad = tmp.path().join("bad-trust.json");
+        std::fs::write(&bad, &bad_content).unwrap();
+        let before = wp33_observation_count(&db, &repo_id);
+        let ing = wp33_ingest(
+            tmp.path(),
+            &repo_id,
+            &f,
+            &["--trusted-emitters", bad.to_str().unwrap()],
+        );
+        assert!(
+            !ing.status.success(),
+            "malformed trust file must fail ingest: {bad_content}"
+        );
+        assert_eq!(
+            wp33_observation_count(&db, &repo_id),
+            before,
+            "nothing may be appended on a trust-config error"
+        );
+    }
+    // Configured but missing file: also a hard error, nothing appended.
+    let missing = tmp.path().join("does-not-exist.json");
+    let before = wp33_observation_count(&db, &repo_id);
+    let ing = wp33_ingest(
+        tmp.path(),
+        &repo_id,
+        &f,
+        &["--trusted-emitters", missing.to_str().unwrap()],
+    );
+    assert!(!ing.status.success(), "missing trust file must fail");
+    assert_eq!(wp33_observation_count(&db, &repo_id), before);
+}
+
+#[test]
+fn wp33_replay_returns_the_stored_qualification() {
+    let (tmp, repo_id, db) = wp33_repo();
+    let trust = wp33_trust_file(tmp.path());
+    let extra = ["--trusted-emitters", trust.to_str().unwrap()];
+    let f = tmp.path().join("signed.ndjson");
+    std::fs::write(&f, wp33_line("r1", 1, &refs())).unwrap();
+    let first = wp33_ingest(tmp.path(), &repo_id, &f, &extra);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(wp33_observation_count(&db, &repo_id), 1);
+
+    // Replay the same occurrence with tampered references: the stored
+    // qualification stands and nothing is appended.
+    let mut tampered = refs();
+    tampered["criterion"] = json!("crit:forged");
+    std::fs::write(&f, wp33_line("r1", 1, &tampered)).unwrap();
+    let replay = wp33_ingest(tmp.path(), &repo_id, &f, &extra);
+    assert!(
+        replay.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replay.stderr)
+    );
+    let out: Value = serde_json::from_slice(&replay.stdout).unwrap();
+    let result = &out["ingest"]["results"].as_array().unwrap()[0];
+    assert_eq!(
+        result["qualified"], true,
+        "stored qualification wins: {out}"
+    );
+    assert_eq!(result["limitations"], json!([]), "{out}");
+    assert_eq!(
+        wp33_observation_count(&db, &repo_id),
+        1,
+        "replay must not append"
+    );
+}
