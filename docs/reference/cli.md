@@ -126,6 +126,11 @@ This document provides the definitive reference for the `sxr` command-line execu
 #### `sxr evidence for-hypothesis --run <id> --question <id> --hypothesis <id> --direction <dir> [--json]`
 - **Purpose**: Creates evidence targeting a diagnostic hypothesis (`supports` = discriminating, `contradicts` = exclusion).
 
+#### `sxr evidence anchor --repo <id> --evidence-id <id> [--evidence-type <type> | --type <type>] [--payload <json-or-file>] [--json]`
+- **Purpose**: Anchors a host-measured evidence id (SEA-Forge#215): mints one `evidence.recorded` row whose `evidence[].evidence_id` resolves for `observed ingest`, so a host verifier's measurement can be ingested without hand-writing ledger rows. The optional `--payload` JSON object (inline or file) is stored verbatim on the row as metadata; resolution reads only `evidence[].evidence_id`.
+- **Idempotency**: Same id + same type + same payload is a no-op reporting the existing row (`already_committed: true`). Same id with a different type or payload is refused with exit code `3` and appends nothing.
+- **Exit Codes**: `0` on success/replay, `2` on an invalid evidence id/type or payload, `3` on an unenrolled repo or a conflicting re-anchor.
+
 #### `sxr claim create --run <id> --question <id> --src <src> --dst <dst> [--kind <k>] [--json]`
 - **Purpose**: Asserts a relation claim between two declarations.
 

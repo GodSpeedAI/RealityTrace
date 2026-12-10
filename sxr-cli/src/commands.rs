@@ -1332,6 +1332,258 @@ pub fn evidence_create(
     ]))
 }
 
+// ── evidence anchor (SEA-Forge#215) ──────────────────────────────────────
+//
+// `observed ingest` only accepts an event whose `source.record_id`
+// resolves against an `evidence.recorded`/`evidence.created` ledger row
+// (`EvidenceIndex::from_rows`). Tests seeded those rows by writing ledger
+// entries directly; no CLI command minted one, so a host-measured
+// verifier (e.g. the Workbench) could not anchor its measurement in
+// production. `evidence anchor` is that mint: one `evidence.recorded`
+// row, built and appended through the standard envelope/ledger path, whose
+// `evidence[].evidence_id` is exactly the id the host will cite.
+
+/// Usage-class validation failure of `evidence anchor` inputs (§15 exit
+/// 2). Typed so `main::exit_for_error` classifies it *before* its
+/// substring matching on diagnostic text: these messages echo
+/// user-supplied ids, types, and payload paths, which may themselves
+/// contain "not found", "CHAIN_VERIFY_FAILED", "precondition", … — that
+/// text must never reclassify a usage error as exit 3/5 (PR #29). Produced
+/// only by anchor validation; all other commands keep the text matching.
+#[derive(Debug)]
+pub struct AnchorValidationError(String);
+
+impl std::fmt::Display for AnchorValidationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AnchorValidationError {}
+
+/// Precondition failure of `evidence anchor`: the id is already anchored
+/// with a different payload/type (§15 exit 3). Typed for the same reason
+/// as [`AnchorValidationError`] — the message echoes the evidence id, so
+/// an id containing "CHAIN_VERIFY_FAILED" must still classify by this
+/// real cause (3), never by substring matching (5).
+#[derive(Debug)]
+pub struct AnchorConflictError(String);
+
+impl std::fmt::Display for AnchorConflictError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for AnchorConflictError {}
+
+/// Fail-closed shape for an anchor token (evidence id / type): non-empty,
+/// no whitespace or control characters, so the id is one exact string the
+/// evidence index can resolve and echo back verbatim.
+fn validate_anchor_token(label: &str, value: &str) -> Result<()> {
+    if value.is_empty() || value.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(AnchorValidationError(format!(
+            "invalid {label} {value:?}: must be non-empty with no whitespace or control characters"
+        ))
+        .into());
+    }
+    Ok(())
+}
+
+/// The `--payload` value: a JSON object, inline or read from a file
+/// (mirrors `observed propose --intended`). Absent payload is `null`,
+/// deliberately distinct from an explicit `{}` object. Every failure here
+/// is an anchor usage error (exit 2), classified by its real cause — a
+/// missing/unparseable/non-object payload — never by substrings in the
+/// echoed path or content (see [`AnchorValidationError`]).
+fn parse_anchor_payload(raw: Option<&str>) -> Result<Value> {
+    let Some(raw) = raw else {
+        return Ok(Value::Null);
+    };
+    let usage = |message: String| anyhow::Error::new(AnchorValidationError(message));
+    let parsed = serde_json::from_str::<Value>(raw)
+        .or_else(|_| {
+            let text = std::fs::read_to_string(raw)
+                .map_err(|e| format!("read payload file {raw}: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("parse payload file {raw}: {e}"))
+        })
+        .map_err(|e| {
+            usage(format!(
+                "--payload is neither a JSON object nor a JSON file: {e}"
+            ))
+        })?;
+    if !parsed.is_object() {
+        return Err(usage("--payload must be a JSON object".into()));
+    }
+    Ok(parsed)
+}
+
+fn anchor_output(
+    evidence_id: &str,
+    evidence_type: &str,
+    anchor_sha256: &str,
+    already_committed: bool,
+    pos: &sxr_core::LedgerPosition,
+) -> Value {
+    output::output(vec![
+        ("evidence_id", json!(evidence_id)),
+        ("evidence_type", json!(evidence_type)),
+        ("record_kind", json!(RecordKind::EvidenceRecorded.as_str())),
+        ("anchor_sha256", json!(anchor_sha256)),
+        ("already_committed", json!(already_committed)),
+        ("durability", json!("committed")),
+        ("ledger_position", ledger_position_json(pos)),
+    ])
+}
+
+/// Mint (or replay) the anchor row for `evidence_id` in `repo_id`.
+///
+/// Idempotency, pinned by tests and chosen from in-tree precedent:
+/// - Same id + same canonical fingerprint (`evidence_id`, `evidence_type`,
+///   `payload`) is an accepted no-op reporting the existing row — the
+///   replay shape of `observed ingest`, whose occurrence-keyed ledger
+///   append returns the original row (observed.rs). The explicit ledger
+///   key `sha256("evidence-anchor+" + evidence_id)` is that same
+///   occurrence-key pattern, so a racing replay cannot duplicate either.
+/// - Same id + different fingerprint is an explicit precondition refusal
+///   (exit 3), appending nothing — the duplicate-with-different-content
+///   refusal of agent-event ingest, not observed ingest's silent
+///   stored-row replay: an anchor is a mint, and silently ignoring a
+///   different payload would hide a contradictory claim to the same id.
+pub fn evidence_anchor(
+    ctx: &Ctx,
+    repo_id: &str,
+    evidence_id: &str,
+    evidence_type: &str,
+    payload: Option<&str>,
+) -> Result<Value> {
+    validate_anchor_token("--evidence-id", evidence_id)?;
+    for prefix in ["evidence:recorded:", "evidence:"] {
+        if evidence_id
+            .strip_prefix(prefix)
+            .is_some_and(|rest| rest.is_empty())
+        {
+            return Err(AnchorValidationError(format!(
+                "invalid --evidence-id {evidence_id:?}: nothing follows the {prefix:?} prefix"
+            ))
+            .into());
+        }
+    }
+    validate_anchor_token("--evidence-type", evidence_type)?;
+    let payload = parse_anchor_payload(payload)?;
+    let enrollment = state::require_enrollment(ctx, repo_id)?;
+
+    let anchor_sha256 = sxr_core::canonical_json::sha256_canonical(&json!({
+        "evidence_id": evidence_id,
+        "evidence_type": evidence_type,
+        "payload": payload,
+    }));
+
+    let mut repo = open_repo_ledger(ctx, repo_id)?;
+    // Scan under the writer lock: replay check and append are one
+    // critical section, so two anchors for one id cannot interleave.
+    let existing = repo.ledger.read_all().map_err(|e| anyhow!("read: {e}"))?;
+    for row in &existing {
+        if row.record_kind != RecordKind::EvidenceRecorded.as_str()
+            && row.record_kind != RecordKind::EvidenceCreated.as_str()
+        {
+            continue;
+        }
+        let Ok(row_payload) = serde_json::from_str::<Value>(&row.payload) else {
+            continue;
+        };
+        let claimed = row_payload["evidence"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|item| item["evidence_id"] == evidence_id);
+        if !claimed {
+            continue;
+        }
+        let note = &row_payload["extensions"]["sxr.evidence_anchor"];
+        if note["anchor_sha256"] == anchor_sha256 {
+            let pos = sxr_core::LedgerPosition::new(row.ledger_id.clone(), row.append_ordinal);
+            return Ok(anchor_output(
+                evidence_id,
+                evidence_type,
+                &anchor_sha256,
+                true,
+                &pos,
+            ));
+        }
+        return Err(AnchorConflictError(format!(
+            "precondition failed: evidence_id {evidence_id:?} already anchored with a \
+             different payload or type (anchor_sha256 {:?}); refusing to re-anchor",
+            note["anchor_sha256"].as_str().unwrap_or("<none>")
+        ))
+        .into());
+    }
+
+    // The evidence item carries only schema-allowed fields (the CEP
+    // envelope schema admits no others): id and type, the question/target
+    // refs the schema requires, and a limitation stating plainly that this
+    // is a host-measurement anchor, not a derived comparison. The optional
+    // payload lives in the `sxr.evidence_anchor` extension beside the
+    // item, so it can never disturb `evidence[].evidence_id` resolution.
+    let sections = json!({
+        "evidence": [{
+            "evidence_id": evidence_id,
+            "evidence_type": evidence_type,
+            "question_ref": format!("question:evidence-anchor:{evidence_id}"),
+            "target_entity_ref": format!("evidence-anchor:{evidence_id}"),
+            "source": "sxr evidence anchor",
+            "limitations": [
+                "anchored by host measurement via `sxr evidence anchor`; not a derived EvidenceRecorded comparison"
+            ],
+        }],
+        "extensions": {
+            "sxr.evidence_anchor": {
+                "evidence_id": evidence_id,
+                "evidence_type": evidence_type,
+                "payload": payload,
+                "anchor_sha256": anchor_sha256,
+            },
+        },
+    });
+    // `evidence.recorded` kind conformance requires one subject ref per
+    // prefix (work_request/affordance/question/proof/settlement). These
+    // are anchor-scoped identifiers derived from the evidence id — they
+    // name this anchor as their subject; they do not claim an upstream
+    // proof or settlement exists (see the item limitation above).
+    let subject_refs = vec![
+        format!("work_request:evidence-anchor:{evidence_id}"),
+        format!("affordance:evidence-anchor:{evidence_id}"),
+        format!("question:evidence-anchor:{evidence_id}"),
+        format!("proof:evidence-anchor:{evidence_id}"),
+        format!("settlement:evidence-anchor:{evidence_id}"),
+    ];
+    let idempotency_key = {
+        let mut h = sha2::Sha256::new();
+        h.update(format!("evidence-anchor+{evidence_id}").as_bytes());
+        hex::encode(h.finalize())
+    };
+    let pos = crate::envelopes::append(
+        &mut repo,
+        RecordKind::EvidenceRecorded,
+        repo_id,
+        &enrollment.checkout_id,
+        None,
+        None,
+        None,
+        vec![],
+        sections,
+        subject_refs,
+        Some(idempotency_key),
+    )?;
+    Ok(anchor_output(
+        evidence_id,
+        evidence_type,
+        &anchor_sha256,
+        false,
+        &pos,
+    ))
+}
+
 fn deriv(
     field: &str,
     rule_ref: &str,
