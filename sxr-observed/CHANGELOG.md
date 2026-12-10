@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.3.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-observed-v0.2.0...sxr-observed-v0.3.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** public timestamp types in sxr-core and dependent crates (ClockPort, FixedClock, EnvelopeParts, RecordContext) changed from chrono::DateTime<Utc> to time::OffsetDateTime. Stored or formatted values containing a leap second are rejected.
+
+### Features
+
+* **core:** replace chrono with time, keeping every serialized byte ([#22](https://github.com/GodSpeedAI/RealityTrace/issues/22)) ([cda5fdf](https://github.com/GodSpeedAI/RealityTrace/commit/cda5fdf44d9bece6a35120c64d5e4098291bd773))
+* **observed:** authenticated references verifier (WP-33) for qualified observations ([390630d](https://github.com/GodSpeedAI/RealityTrace/commit/390630dfedea671e6a1343eb1a76e2e95c5fb9e4))
+* **observed:** carry the qualified measurement's references and qualification facts ([#201](https://github.com/GodSpeedAI/RealityTrace/issues/201)) ([ff7ac06](https://github.com/GodSpeedAI/RealityTrace/commit/ff7ac06faee292b21074e535ea8f3c576a223002))
+* **observed:** carry the qualified measurement's references and qualification facts ([#213](https://github.com/GodSpeedAI/RealityTrace/issues/213)) ([7f4bf4b](https://github.com/GodSpeedAI/RealityTrace/commit/7f4bf4bd671bfacb505b8821ed055319077ed6f2))
+* **observed:** verify emitter signatures and the WP-33 references binding ([#215](https://github.com/GodSpeedAI/RealityTrace/issues/215)) ([5fc4077](https://github.com/GodSpeedAI/RealityTrace/commit/5fc407785fddde8cb9940dd4558697233be4bf9d))
+
+
+### Bug Fixes
+
+* **observed:** reject weak Ed25519 keys and verify strictly ([#215](https://github.com/GodSpeedAI/RealityTrace/issues/215)) ([b0a8027](https://github.com/GodSpeedAI/RealityTrace/commit/b0a802712a4725fbd4be826251cad6c626c9dc5b))
+* **observed:** return stored qualification on replay and require authenticated references ([#213](https://github.com/GodSpeedAI/RealityTrace/issues/213)) ([54df550](https://github.com/GodSpeedAI/RealityTrace/commit/54df5503e09c603db387a4cb482d64c5f619a906))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.5.0 to 0.6.0
+  * dev-dependencies
+    * sxr-ledger bumped from 0.3.1 to 0.4.0
+
 ## [0.2.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-observed-v0.1.0...sxr-observed-v0.2.0) (2026-11-15)
 
 

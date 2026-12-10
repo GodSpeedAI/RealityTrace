@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.6.0](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.5.0...realitytrace-v0.6.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **core:** public timestamp types in sxr-core and dependent crates (ClockPort, FixedClock, EnvelopeParts, RecordContext) changed from chrono::DateTime<Utc> to time::OffsetDateTime. Stored or formatted values containing a leap second are rejected.
+
+### Features
+
+* **cli:** --trusted-emitters trust config for observed ingest ([#215](https://github.com/GodSpeedAI/RealityTrace/issues/215)) ([3e388ba](https://github.com/GodSpeedAI/RealityTrace/commit/3e388ba1e00b92a48f5f5b087e577e9370b5e590))
+* **cli:** add evidence anchor mint for host-measured ids (SEA-Forge[#215](https://github.com/GodSpeedAI/RealityTrace/issues/215)) ([3af34d2](https://github.com/GodSpeedAI/RealityTrace/commit/3af34d25d6c16c7e6f6ea494b47ed2cca6574db0))
+* **cli:** evidence anchor mint for host-measured ids (SEA-Forge[#215](https://github.com/GodSpeedAI/RealityTrace/issues/215)) ([cd39957](https://github.com/GodSpeedAI/RealityTrace/commit/cd39957a22702fa9794c64e57511164153290fa8))
+* **core:** replace chrono with time, keeping every serialized byte ([#22](https://github.com/GodSpeedAI/RealityTrace/issues/22)) ([cda5fdf](https://github.com/GodSpeedAI/RealityTrace/commit/cda5fdf44d9bece6a35120c64d5e4098291bd773))
+* **observed:** authenticated references verifier (WP-33) for qualified observations ([390630d](https://github.com/GodSpeedAI/RealityTrace/commit/390630dfedea671e6a1343eb1a76e2e95c5fb9e4))
+* **observed:** carry the qualified measurement's references and qualification facts ([#201](https://github.com/GodSpeedAI/RealityTrace/issues/201)) ([ff7ac06](https://github.com/GodSpeedAI/RealityTrace/commit/ff7ac06faee292b21074e535ea8f3c576a223002))
+* **observed:** carry the qualified measurement's references and qualification facts ([#213](https://github.com/GodSpeedAI/RealityTrace/issues/213)) ([7f4bf4b](https://github.com/GodSpeedAI/RealityTrace/commit/7f4bf4bd671bfacb505b8821ed055319077ed6f2))
+
+
+### Bug Fixes
+
+* **cli:** classify evidence anchor validation by type, not message text (SEA-Forge[#215](https://github.com/GodSpeedAI/RealityTrace/issues/215)) ([bb17969](https://github.com/GodSpeedAI/RealityTrace/commit/bb179690348d92ed525701a64d1814f524fa4b7b))
+* **deps:** patch URL and SQLite advisories ([#25](https://github.com/GodSpeedAI/RealityTrace/issues/25)) ([1151d0b](https://github.com/GodSpeedAI/RealityTrace/commit/1151d0b3361a0c839f23b4e5da705d633c64ac40))
+* **observed:** return stored qualification on replay and require authenticated references ([#213](https://github.com/GodSpeedAI/RealityTrace/issues/213)) ([54df550](https://github.com/GodSpeedAI/RealityTrace/commit/54df5503e09c603db387a4cb482d64c5f619a906))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.5.0 to 0.6.0
+    * sxr-ledger bumped from 0.3.1 to 0.4.0
+    * sxr-git bumped from 0.2.3 to 0.3.0
+    * sxr-df bumped from 0.3.1 to 0.3.2
+    * sxr-verify bumped from 0.3.1 to 0.4.0
+    * sxr-observed bumped from 0.2.0 to 0.3.0
+
 ## [0.5.0](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.4.0...realitytrace-v0.5.0) (2026-11-15)
 
 
