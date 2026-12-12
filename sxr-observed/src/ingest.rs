@@ -52,6 +52,11 @@ pub struct Hints {
     pub case_id: Option<String>,
     pub episode_ref: Option<String>,
     pub kind: Option<String>,
+    /// `context.assignment_id`, falling back to `correlation.assignment_id`
+    /// (SEA-Forge#142 S4; best-effort attribution only, never trusted).
+    pub assignment_id: Option<String>,
+    /// `correlation.trace_id` (SEA-Forge#142 S4/R4: correlation only).
+    pub trace_id: Option<String>,
 }
 
 impl Hints {
@@ -62,6 +67,9 @@ impl Hints {
             case_id: s(&ext["context"]["case_id"]),
             episode_ref: s(&ext["context"]["episode_ref"]),
             kind: s(&ext["kind"]),
+            assignment_id: s(&ext["context"]["assignment_id"])
+                .or_else(|| s(&ext["correlation"]["assignment_id"])),
+            trace_id: s(&ext["correlation"]["trace_id"]),
         }
     }
 
@@ -71,6 +79,8 @@ impl Hints {
             "case_id": self.case_id,
             "episode_ref": self.episode_ref,
             "kind": self.kind,
+            "assignment_id": self.assignment_id,
+            "trace_id": self.trace_id,
         })
     }
 
@@ -81,6 +91,10 @@ impl Hints {
             case_id: s("case_id"),
             episode_ref: s("episode_ref"),
             kind: s("kind"),
+            // Historical rejection notes predate these keys: absent reads
+            // back as None, so old rows stay attributable.
+            assignment_id: s("assignment_id"),
+            trace_id: s("trace_id"),
         }
     }
 }

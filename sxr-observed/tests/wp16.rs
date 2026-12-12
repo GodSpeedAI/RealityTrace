@@ -9,7 +9,7 @@ use sxr_core::LedgerRow;
 use sxr_ledger::ledger::{Ledger, LedgerConfig, PendingEntry};
 use sxr_observed::derive::{Options, Until, derive};
 use sxr_observed::ingest::{
-    EXTENSION_KEY, EventValidator, EvidenceIndex, SignatureCheck, SignatureOutcome,
+    EXTENSION_KEY, EventValidator, EvidenceIndex, Hints, SignatureCheck, SignatureOutcome,
     SignatureStatus, UnsignedOnly, classify, schema_file_sha256,
 };
 
@@ -165,9 +165,12 @@ fn occurrence_ids(v: &Value) -> BTreeSet<String> {
 
 #[test]
 fn vendored_extension_schema_is_the_wp11_file() {
+    // Pin updated for the SEA-Forge#142/R4 amendment: optional
+    // `correlation.trace_id` (`^[0-9a-f]{32}$`) added to the WP-11 vendored
+    // v1 schema. Historical rows without the field remain valid.
     assert_eq!(
         schema_file_sha256(),
-        "sha256:b0824472403d4e3b88db59e4983a3d46436db382f580fc00df927f2bfb7c9af3"
+        "sha256:3a5893f89c0b7f55a5a74a77aa738cb7c7b53a2d546d5672d59c0323a6949a35"
     );
 }
 
@@ -274,6 +277,162 @@ fn schema_violations_are_schema_rejected() {
             .as_str(),
         "INGEST_REJECTED_SCHEMA"
     );
+}
+
+// ---- SEA-Forge#142 S4: optional correlation.trace_id (ruling R4) ----
+
+const TRACE_ID: &str = "0123456789abcdef0123456789abcdef";
+const ASSIGNMENT_ID: &str = "assign:case1:step1:1:1";
+
+/// An accepted-shape event carrying the new correlation fields.
+fn event_with_trace() -> Value {
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["context"]["assignment_id"] = json!(ASSIGNMENT_ID);
+    e["correlation"]["assignment_id"] = json!(ASSIGNMENT_ID);
+    e["correlation"]["trace_id"] = json!(TRACE_ID);
+    e
+}
+
+#[test]
+fn trace_id_absent_or_valid_32_hex_in_correlation_is_accepted() {
+    let v = EventValidator::new();
+    let idx = index_with(&["r1"]);
+    // Absent: historical v1 events remain valid, byte-shape unchanged.
+    let a = classify(
+        &v,
+        &envelope(event("r1", 1, KEY_A, "succeeded")),
+        &idx,
+        &UnsignedOnly,
+    )
+    .unwrap();
+    assert!(a.event["correlation"].get("trace_id").is_none());
+    // Valid 32-hex in correlation: accepted and preserved untouched.
+    let a = classify(&v, &envelope(event_with_trace()), &idx, &UnsignedOnly).unwrap();
+    assert_eq!(a.event["correlation"]["trace_id"], json!(TRACE_ID));
+    assert_eq!(
+        a.event["correlation"]["assignment_id"],
+        json!(ASSIGNMENT_ID)
+    );
+}
+
+#[test]
+fn malformed_trace_id_in_correlation_is_schema_rejected() {
+    let v = EventValidator::new();
+    let idx = index_with(&["r1"]);
+    for bad in [
+        "0123456789ABCDEF0123456789ABCDEF",     // uppercase hex
+        "0123456789abcdef0123456789abcde",      // 31 chars
+        "0123456789abcdef0123456789abcdef0",    // 33 chars
+        "g123456789abcdef0123456789abcdef",     // non-hex, 32 chars
+        "01234567-89ab-cdef-0123-456789abcdef", // dashed uuid form
+        "",                                     // empty
+    ] {
+        let mut e = event("r1", 1, KEY_A, "succeeded");
+        e["correlation"]["trace_id"] = json!(bad);
+        let r = classify(&v, &envelope(e), &idx, &UnsignedOnly).unwrap_err();
+        assert_eq!(r.code.as_str(), "INGEST_REJECTED_SCHEMA", "{bad:?}");
+    }
+    // Wrong JSON type is schema-rejected too.
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["correlation"]["trace_id"] = json!(123);
+    let r = classify(&v, &envelope(e), &idx, &UnsignedOnly).unwrap_err();
+    assert_eq!(r.code.as_str(), "INGEST_REJECTED_SCHEMA");
+}
+
+#[test]
+fn trace_id_is_correlation_only_and_unknown_fields_still_reject() {
+    let v = EventValidator::new();
+    let idx = index_with(&["r1"]);
+    // R4: correlation only — the same valid value in context rejects.
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["context"]["trace_id"] = json!(TRACE_ID);
+    assert_eq!(
+        classify(&v, &envelope(e), &idx, &UnsignedOnly)
+            .unwrap_err()
+            .code
+            .as_str(),
+        "INGEST_REJECTED_SCHEMA"
+    );
+    // Unknown correlation fields still reject (additionalProperties unchanged).
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["correlation"]["span_id"] = json!(TRACE_ID);
+    assert_eq!(
+        classify(&v, &envelope(e), &idx, &UnsignedOnly)
+            .unwrap_err()
+            .code
+            .as_str(),
+        "INGEST_REJECTED_SCHEMA"
+    );
+    // A top-level trace_id still rejects.
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["trace_id"] = json!(TRACE_ID);
+    assert_eq!(
+        classify(&v, &envelope(e), &idx, &UnsignedOnly)
+            .unwrap_err()
+            .code
+            .as_str(),
+        "INGEST_REJECTED_SCHEMA"
+    );
+}
+
+#[test]
+fn hints_carry_assignment_and_trace_best_effort() {
+    // Both present.
+    let h = Hints::from_event(&event_with_trace());
+    assert_eq!(h.assignment_id.as_deref(), Some(ASSIGNMENT_ID));
+    assert_eq!(h.trace_id.as_deref(), Some(TRACE_ID));
+    assert_eq!(Hints::from_json(&h.to_json()), h);
+    // Assignment only in correlation (context absent): still attributed.
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["correlation"]["assignment_id"] = json!(ASSIGNMENT_ID);
+    let h = Hints::from_event(&e);
+    assert_eq!(h.assignment_id.as_deref(), Some(ASSIGNMENT_ID));
+    assert_eq!(h.trace_id, None);
+    // Historical hints notes (no new keys) read back as None, not an error.
+    let old = json!({"world_ref": WORLD, "case_id": "case1", "episode_ref": EPISODE, "kind": "evaluated"});
+    let h = Hints::from_json(&old);
+    assert_eq!(h.assignment_id, None);
+    assert_eq!(h.trace_id, None);
+    assert_eq!(h.case_id.as_deref(), Some("case1"));
+    // Best-effort attribution reads even a malformed trace_id raw (never trusted).
+    let mut e = event("r1", 1, KEY_A, "succeeded");
+    e["correlation"]["trace_id"] = json!("not-hex");
+    assert_eq!(Hints::from_event(&e).trace_id.as_deref(), Some("not-hex"));
+}
+
+#[test]
+fn historical_chain_verifies_with_and_without_new_trace_row() {
+    // Historical chain: three events, none carrying trace_id.
+    let mut f = base();
+    let before = f.rows();
+    let refs: Vec<&LedgerRow> = before.iter().collect();
+    sxr_core::chain::chain_verify(&refs).unwrap();
+    let d_before = derive(&before, &opts()).unwrap();
+    assert!(!occurrence_ids(&d_before.representation).contains("sea-forge:r4"));
+
+    // Append one new-field row: valid trace_id + assignment ids.
+    let mut e = event("r4", 4, KEY_B, "failed");
+    e["context"]["assignment_id"] = json!(ASSIGNMENT_ID);
+    e["correlation"]["assignment_id"] = json!(ASSIGNMENT_ID);
+    e["correlation"]["trace_id"] = json!(TRACE_ID);
+    f.event(&e);
+
+    let after = f.rows();
+    // Append-only: every historical row is byte-identical in the prefix.
+    assert_eq!(after.len(), before.len() + 2);
+    for (b, a) in before.iter().zip(after.iter()) {
+        assert_eq!(b.payload, a.payload);
+        assert_eq!(b.payload_hash, a.payload_hash);
+        assert_eq!(b.entry_hash, a.entry_hash);
+        assert_eq!(b.previous_entry_hash, a.previous_entry_hash);
+    }
+    // The whole chain — historical rows plus the new-field row — verifies,
+    // and derive (which re-validates schema + evidence) counts the new row.
+    let refs: Vec<&LedgerRow> = after.iter().collect();
+    sxr_core::chain::chain_verify(&refs).unwrap();
+    let d_after = derive(&after, &opts()).unwrap();
+    assert!(occurrence_ids(&d_after.representation).contains("sea-forge:r4"));
+    assert!(occurrence_ids(&d_after.representation).contains("sea-forge:r1"));
 }
 
 // ---- AT-06: computed, deterministic, occurrence ids resolve ----

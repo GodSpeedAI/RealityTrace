@@ -1,5 +1,13 @@
 # Current status
 
+## SEA-Forge#142 S4 — optional `correlation.trace_id` (2026-12-12, branch ticket/142-sxr-trace)
+- Schema: `sxr-observed/schemas/godspeed.interaction_event.v1.json` gains OPTIONAL `correlation.trace_id` (`^[0-9a-f]{32}$`, correlation only, no v2 — ruling R4). Unknown fields still reject; malformed `trace_id` rejects `INGEST_REJECTED_SCHEMA`. Vendored pin updated `b0824472…` → `3a5893f8…` (wp16 test).
+- Hints (`sxr-observed/src/ingest.rs`): gains `assignment_id` (context, else correlation fallback) and `trace_id` (correlation), best-effort per existing pattern; historical rejection notes without the new keys read back as `None`.
+- R6 placement: correlation-only for both fields. The complete-references qualification set is `sxr-observed/src/qualification.rs:52` (`REQUIRED_REFERENCES`, 6 keys) + `:64` (`OPTIONAL_REFERENCES = showing`); `qualify` (`:172`) records only those keys and `references_complete` (`:229`) requires the six. Adding assignment/trace as required would unqualify every existing observation (`missing_reference:*`); as unlisted extra keys they are silently dropped. `sxr-core/src/proof_ingest.rs` holds no observation-references set (its `REQUIRED_FIELDS:55` is the unrelated ProofCompleted gate).
+- Hash chain: historical rows untouched. wp16 fixture (`historical_chain_verifies_with_and_without_new_trace_row`) proves prefix rows byte-identical after appending a trace-carrying row, and `chain_verify` + `derive` pass with and without it.
+- Verification (remote-build, `--locked`): RED job `20261212-145401-e1c3b2` (exit 101, missing Hints fields) → GREEN `cargo test -p sxr-observed` job `20261212-145713-67250a` (79 passed, 0 failed) and `cargo test -p realitytrace --test observed` job `20261212-150125-a3ca42` (13 passed).
+- NOT_RUN: pg0 n/a; other platforms (PR CI); live E2E leg (owner gateway install pending). Other repos' vendored schema copies are NOT edited here and must amend in their own lanes before emitters send `trace_id`: SEA-Forge `crates/sea-forge-server/contracts/cep/godspeed.interaction_event.v1.json` (+ its `DIGESTS` pin), Cognate `packages/realitytrace/schemas/godspeed.interaction_event.v1.json`. No copy exists in cognate-workbench or Horizon.
+
 ## chrono to time migration (2026-11-29, branch fix/chrono-to-time)
 - Removed `chrono` (RUSTSEC-2026-0543) for `time` 0.3 across all `sxr-*` crates; all formatting and parsing goes through `sxr-core/src/timefmt.rs` (reference: `docs/reference/timestamps.md`).
 - Breaking API: `DateTime<Utc>` is now `time::OffsetDateTime` in `ClockPort`, `FixedClock`, `rfc3339_micros`, `EnvelopeParts` and `RecordContext`.
