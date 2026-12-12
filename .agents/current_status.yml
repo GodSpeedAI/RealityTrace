@@ -99,3 +99,12 @@ advisories_url_sqlite_20261130:
   changes: "Patched url 2.5.9, rusqlite 0.41.0 and libsqlite3-sys 0.39.0. Added checked SQLite count conversions and deterministic writer lock contention testing."
   verified: "The focused lock test, 500 loaded iterations, focused Clippy, formatting and a fresh cargo-deny advisory check passed."
   remaining: "Hosted workspace gates and integration."
+
+trace_correlation_sxr_142:
+  recorded_at: "2026-12-12T15:05:00Z"
+  branch: ticket/142-sxr-trace
+  base: e07b2f2deaedbbdeafc981444d55e00bfd2820fe
+  ticket: GodSpeedAI/SEA-Forge#142 S4 (rulings R4/R6, notes cge-142-trace §§5-6)
+  changes: "Optional correlation.trace_id (^[0-9a-f]{32}$, correlation-only, no v2) in the vendored interaction_event v1 schema (pin b0824472 -> 3a5893f8); Hints gains assignment_id (context else correlation) + trace_id (correlation), historical notes read back None. References set unchanged (R6 correlation-only)."
+  verified: "Remote --locked: RED 20261212-145401-e1c3b2; GREEN sxr-observed 20261212-145713-67250a (79 passed/0 failed); realitytrace --test observed 20261212-150125-a3ca42 (13 passed). Hash-chain fixture: historical prefix byte-identical with/without new trace row, chain_verify + derive pass both ways."
+  remaining: "NOT_RUN pg0 (n/a), other platforms (PR CI), live E2E (owner gateway pending). SEA-Forge and Cognate vendored schema copies unedited here; amend in their lanes (incl. SEA DIGESTS pin) before emitters send trace_id. Local commit only; no push/PR."

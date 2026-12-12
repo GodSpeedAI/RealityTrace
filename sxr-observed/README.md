@@ -6,7 +6,7 @@ WP-16 and WP-17. Library behind `realitytrace observed ingest`, `derive` and `co
 - `derive`: verifies the ledger hash chain (`sxr_core::chain::chain_verify`), then computes the representation of `contracts/observed-representation.v1.json`. Failure to verify is `CHAIN_VERIFY_FAILED`. Output is canonical JSON, byte-identical for the same ledger and selectors.
 - `canon`: guards the I-JSON domain (CEP-0008 section 16.5) and delegates to `sxr_core::canonical_json`.
 
-`schemas/godspeed.interaction_event.v1.json` is vendored from CEP (`schemas/extensions/`); a test pins its SHA-256.
+`schemas/godspeed.interaction_event.v1.json` is vendored from CEP (`schemas/extensions/`); a test pins its SHA-256. Local amendment (SEA-Forge#142, ruling R4): optional `correlation.trace_id` (`^[0-9a-f]{32}$`, correlation only, no v2) — historical rows without it remain valid; other vendored copies (SEA-Forge server contracts, Cognate realitytrace) must amend in their own lanes to match.
 
 - `compare` (WP-17): the representation against the declared expectations, as `residual.v1` records in separate episode and structural lists; policy expectations through DomainForge `evaluate` over a generated, hashed facts file; see `contracts/README.md` sections 4 and 5.
 - `tail`: expected-head check that closes the deletion-of-the-last-record gap of the hash chain.
