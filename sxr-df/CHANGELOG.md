@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.4](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-df-v0.3.3...sxr-df-v0.3.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **df:** pin DomainForge 0.23.0 ([#33](https://github.com/GodSpeedAI/RealityTrace/issues/33)) ([43e9d70](https://github.com/GodSpeedAI/RealityTrace/commit/43e9d70ced886bec95d015539e6f62e9418a6876))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.0 to 0.7.1
+
 ## [0.3.3](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-df-v0.3.2...sxr-df-v0.3.3) (2026-12-12)
 
 

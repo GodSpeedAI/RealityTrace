@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.6.2](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.6.1...realitytrace-v0.6.2) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.0 to 0.7.1
+    * sxr-ledger bumped from 0.5.0 to 0.6.0
+    * sxr-git bumped from 0.4.0 to 0.5.0
+    * sxr-df bumped from 0.3.3 to 0.3.4
+    * sxr-verify bumped from 0.5.0 to 0.6.0
+    * sxr-observed bumped from 0.4.0 to 0.5.0
+
 ## [0.6.1](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.6.0...realitytrace-v0.6.1) (2026-12-12)
 
 
