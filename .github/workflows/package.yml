@@ -35,13 +35,10 @@ on:
         type: boolean
         required: false
         default: false
+  # A manual run builds the branch or tag chosen in "Use workflow from" (`gh workflow run --ref`).
+  # It takes no free-text ref: checking one out here would run it with the default branch's caches.
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Git ref to build. Empty builds the selected branch/commit."
-        type: string
-        required: false
-        default: ""
       version:
         description: "Expected CLI version or component tag. Empty reads sxr-cli/Cargo.toml."
         type: string
@@ -600,7 +597,7 @@ jobs:
           retention-days: 30
 
   domainforge-compat:
-    name: domainforge 0.22.0 real-binary compatibility
+    name: domainforge 0.23.0 real-binary compatibility
     # The pin is only meaningful if it is exercised against the real compiler.
     # Builds DomainForge from crates.io and checks out its tagged source for the
     # fixtures the integration tests name.
@@ -609,24 +606,25 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        # The caller's own commit, never `inputs.ref`: on a release that is the tagged commit, and this job
+        # publishes nothing, so it has no reason to run code from a ref someone typed in (#17).
         with:
-          ref: ${{ inputs.ref || '' }}
           persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Install DomainForge 0.22.0 from crates.io
+      - name: Install DomainForge 0.23.0 from crates.io
         run: |
           set -euo pipefail
-          cargo install domainforge-core --version 0.22.0 --features cli
-          test "$(domainforge --version)" = "domainforge 0.22.0"
+          cargo install domainforge-core --version 0.23.0 --features cli
+          test "$(domainforge --version)" = "domainforge 0.23.0"
           echo "SXR_TEST_DOMAINFORGE_BIN=$HOME/.cargo/bin/domainforge" >> "$GITHUB_ENV"
 
-      - name: Check out the DomainForge v0.22.0 fixtures
+      - name: Check out the DomainForge v0.23.0 fixtures
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch v0.22.0 https://github.com/GodSpeedAI/DomainForge "$RUNNER_TEMP/domainforge"
+          git clone --depth 1 --branch v0.23.0 https://github.com/GodSpeedAI/DomainForge "$RUNNER_TEMP/domainforge"
           echo "SXR_TEST_DOMAINFORGE_ROOT=$RUNNER_TEMP/domainforge" >> "$GITHUB_ENV"
 
       - name: Run the real-binary integration tests
