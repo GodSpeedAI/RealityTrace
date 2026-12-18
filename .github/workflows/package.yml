@@ -35,13 +35,10 @@ on:
         type: boolean
         required: false
         default: false
+  # A manual run builds the branch or tag chosen in "Use workflow from" (`gh workflow run --ref`).
+  # It takes no free-text ref: checking one out here would run it with the default branch's caches.
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Git ref to build. Empty builds the selected branch/commit."
-        type: string
-        required: false
-        default: ""
       version:
         description: "Expected CLI version or component tag. Empty reads sxr-cli/Cargo.toml."
         type: string
