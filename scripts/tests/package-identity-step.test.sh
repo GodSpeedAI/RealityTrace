@@ -1,4 +1,4 @@
-#!/usr/bin/env/bash
+#!/usr/bin/env bash
 #
 # Test of the release identity step of .github/workflows/package.yml.
 #
