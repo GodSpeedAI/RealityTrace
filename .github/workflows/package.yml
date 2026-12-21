@@ -69,14 +69,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Release builds (upload=true, tag ref) must never be cancelled by a later
-  # run in the same group: a cancelled build leaves the GitHub Release created
-  # with no assets, and publish-binaries is then skipped rather than failed, so
-  # the failure notice never runs. Only candidate builds may be superseded,
-  # and they get their own event-scoped group so a manual run can never
-  # collide with a release build.
-  group: >-
-    package-${{ inputs.upload && 'release' || github.event_name }}-${{ github.ref }}
+  # Release builds (upload=true) must never be cancelled by a later run in the
+  # same group: a cancelled build leaves the GitHub Release created with no
+  # assets, and publish-binaries is then skipped rather than failed, so the
+  # failure notice never runs. A release build is keyed by its tag, not by the
+  # ref of the run that started it: the run that creates a release and a
+  # re-attach started from the tag build the same release, one after the other
+  # (#17). Only candidate builds may be superseded, and they get their own
+  # event-and-ref group so a manual run can never collide with a release build.
+  group: ${{ inputs.upload && format('package-release-{0}', inputs.tag) || format('package-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ inputs.upload != true }}
 
 env:

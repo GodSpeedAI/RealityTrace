@@ -47,6 +47,7 @@ jobs:
           scripts/tests/rate-limit-wait.test.sh
           scripts/tests/publish-binaries-steps.test.sh
           scripts/tests/package-identity-step.test.sh
+          scripts/tests/release-writer-serialization.test.sh
 
       - name: Check code formatting
         if: steps.docs.outputs.only != 'true'
