@@ -1,0 +1,26 @@
+name: Package (manual dispatch)
+
+# Manual release-candidate validation builds the branch or tag chosen in "Use workflow from"
+# (`gh workflow run --ref`). Kept separate from package.yml so workflow_dispatch never shares
+# a workflow with `inputs.ref` (CodeQL actions/cache-poisoning/poisonable-step, #17).
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected CLI version or component tag. Empty reads sxr-cli/Cargo.toml."
+        type: string
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ inputs.version }}
+      upload: false
+    permissions:
+      contents: read

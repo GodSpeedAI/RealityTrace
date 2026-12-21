@@ -35,19 +35,11 @@ on:
         type: boolean
         required: false
         default: false
-  # A manual run builds the branch or tag chosen in "Use workflow from" (`gh workflow run --ref`).
-  # It takes no free-text ref: checking one out here would run it with the default branch's caches.
-  workflow_dispatch:
-    inputs:
-      version:
-        description: "Expected CLI version or component tag. Empty reads sxr-cli/Cargo.toml."
-        type: string
-        required: false
-        default: ""
   # Verified in pull requests that touch packaging or the dependency graph.
-  # There is deliberately no `push:` trigger: the full four-platform matrix is
-  # too expensive to run on every branch push, and release builds are driven by
-  # release-please.yml via workflow_call (or a manual dispatch against a tag).
+  # There is deliberately no `push:` or `workflow_dispatch:` trigger here: release
+  # builds are driven by release-please.yml via workflow_call, and manual runs use
+  # package-dispatch.yml (which passes no `ref:` input, avoiding cache-poisoning
+  # patterns flagged by CodeQL #17).
   pull_request:
     paths:
       - 'packaging/**'
@@ -134,8 +126,8 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - name: Restore cargo cache (read-only)
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index/
