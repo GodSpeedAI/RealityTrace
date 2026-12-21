@@ -86,18 +86,20 @@ jobs:
     name: Build and install-test native binaries
     needs: [release-please]
     # Only the CLI release (realitytrace-v*) produces binary artifacts. A
-    # maintainer can also re-attach binaries to an existing tag by starting this
-    # workflow from the tag with attach_binaries. Tags are never moved.
+    # maintainer can also re-attach binaries to an existing CLI tag by starting
+    # this workflow from the tag with attach_binaries. Tags are never moved.
     # `!cancelled()` keeps this evaluable when the release planner was skipped.
     if: >-
       ${{ !cancelled() &&
           (needs.release-please.outputs.cli_release_created == 'true' ||
-           (github.event_name == 'workflow_dispatch' && inputs.attach_binaries)) }}
+           (github.event_name == 'workflow_dispatch' && inputs.attach_binaries &&
+            startsWith(github.ref, 'refs/tags/realitytrace-v'))) }}
     uses: ./.github/workflows/package.yml
     with:
-      # The tag the calling commit must already be: the one just released, or
-      # the tag a re-attach was started from.
-      tag: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.release-please.outputs.tag_name }}
+      # The tag to build: the one the planner just released in this run (also
+      # on a manual run on main), or the CLI tag a re-attach was started from.
+      # Never a typed-in ref (#17).
+      tag: ${{ needs.release-please.outputs.cli_release_created == 'true' && needs.release-please.outputs.tag_name || github.ref_name }}
       upload: true
     permissions:
       contents: read
@@ -115,16 +117,8 @@ jobs:
       id-token: write      # Sigstore keyless signing of the provenance
       attestations: write  # store the attestation on the repository
     env:
-      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.release-please.outputs.tag_name }}
+      RELEASE_TAG: ${{ needs.release-please.outputs.cli_release_created == 'true' && needs.release-please.outputs.tag_name || github.ref_name }}
     steps:
-      - name: Checkout the release commit
-        uses: actions/checkout@v4
-        with:
-          # The commit this run started from: the release commit on a push, the
-          # tag a re-attach was started from. Never a typed-in ref (#17).
-          # Keep the write credential out of the checkout.
-          persist-credentials: false
-
       - name: Download every native package
         uses: actions/download-artifact@v4
         with:
@@ -133,9 +127,20 @@ jobs:
           merge-multiple: true
 
       - name: Every package was built from the release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag_commit="$(git rev-parse HEAD)"
+          # The commit the tag points at, read through the API: this job checks
+          # out no ref at all (#17). Release-please makes lightweight tags; an
+          # annotated tag is peeled through its tag object.
+          object=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq '"\(.object.type) \(.object.sha)"')
+          case "$object" in
+            'commit '*) tag_commit="${object#commit }" ;;
+            'tag '*) tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/${object#tag }" --jq .object.sha) ;;
+            *) echo "::error::tag ${RELEASE_TAG} was not found in ${GITHUB_REPOSITORY}"; exit 1 ;;
+          esac
+          echo "tag_commit=$tag_commit" >> "$GITHUB_ENV"
           for os in linux-amd64 linux-arm64 macos windows; do
             file="dist/built-from-${os}.txt"
             test -f "$file" || { echo "::error::missing $file"; exit 1; }
@@ -205,9 +210,21 @@ jobs:
           sha256sum -c --strict SHA256SUMS
           cat SHA256SUMS
 
-      # The commit check above binds every package to this run's commit, so the
-      # attestation always names the commit that was built.
+      # A release created by a later run than its own merge push is built from
+      # the tag's commit, which is then not this run's commit.
+      - name: Compare the built commit with the run commit
+        id: source
+        run: |
+          set -euo pipefail
+          if [ "$TAG_COMMIT" = "$GITHUB_SHA" ]; then
+            echo "attest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "attest=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Built ${TAG_COMMIT} for ${RELEASE_TAG} but this run is for ${GITHUB_SHA}; no provenance attestation is attached because it would name the wrong commit."
+          fi
+
       - name: Attest build provenance
+        if: steps.source.outputs.attest == 'true'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*

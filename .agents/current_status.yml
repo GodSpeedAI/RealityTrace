@@ -110,7 +110,7 @@ trace_correlation_sxr_142:
   remaining: "NOT_RUN pg0 (n/a), other platforms (PR CI), live E2E (owner gateway pending). SEA-Forge and Cognate vendored schema copies unedited here; amend in their lanes (incl. SEA DIGESTS pin) before emitters send trace_id. Local commit only; no push/PR."
 
 package_cache_poisoning_17:
-  recorded_at: "2026-12-21T14:30:00Z"
+  recorded_at: "2026-12-21T15:25:00Z"
   branch: fix/package-cache-poisoning-17
   base: 1d3b6f787709c6b8ecc67029f96f64b106f5a918
   ticket: "GodSpeedAI/RealityTrace#17 (pull request #36)"
@@ -126,24 +126,33 @@ package_cache_poisoning_17:
     cache cannot clear the query, and CodeQL follows workflow_call back to the
     callers' workflow_dispatch triggers.
   changes: >-
-    package.yml takes tag instead of ref. Every job builds the commit the run
-    started from (github.sha); a release run refuses unless HEAD is that tag's
-    commit and the tag names the CLI version. Manual candidate runs choose the
-    ref with --ref. release-please.yml: boolean attach_binaries replaces the
-    typed attach_binaries_tag; a re-attach is a run started from the tag; the
-    release planner does not run from a tag; provenance is attached on every
-    publishing run. package-dispatch.yml removed; install doc updated.
+    package.yml takes tag instead of ref. tag is never typed in: release-please
+    .yml sets it from the release planner's output or from the CLI tag a
+    re-attach run was started on. A job builds the triggering commit, or for a
+    release the commit of refs/tags/<tag>, and refuses unless that commit is the
+    tag's commit and the tag is exactly realitytrace-v<CLI version>; bare
+    v<version> tags are no longer accepted. Manual candidate runs choose the ref
+    with --ref. release-please.yml: boolean attach_binaries replaces the typed
+    attach_binaries_tag and requires refs/tags/realitytrace-v*; the release
+    planner does not run from a tag; publish-binaries checks out no ref and
+    reads the tag's commit through the API; provenance is attached when the run
+    commit is the tag's commit. package-dispatch.yml removed; install doc
+    updated. An independent codex review found, and the second commit fixed, a
+    release created by a later run than its merge push (it would have been left
+    without binaries) and the re-attach of non-CLI tags.
   verified: >-
     actionlint 1.7.12 over all workflows: 0 syntax or expression errors; the
-    only shellcheck notes are the same pre-existing ones as on main. The release
-    identity script of each packaging job, extracted from the working tree and
-    run in a scratch clone against the real tags: 13 cases as intended (release
-    passes on the tagged commit; wrong commit, missing tag, tag at another
-    commit, version mismatch and a bare v-tag are refused; a candidate build
-    passes).
+    only shellcheck notes are the same pre-existing ones as on main. The
+    release identity script of each packaging job, extracted from the working
+    tree and run in a scratch clone against the real tags: 16 cases as intended
+    (a release passes on the tagged commit; a wrong commit, a bare v-tag, a
+    wrong version, a non-CLI tag, a branch name and a version mismatch are
+    refused; a candidate build passes). The tag commit lookup of
+    publish-binaries, run against the repository: resolves the CLI tags to their
+    commits and fails for a name that is not a tag.
   remaining: >-
-    Hosted gates for this head are not observed yet and are recorded here when
-    they are. The release path (push to main with tag set) and the re-attach
-    path (a run started from a tag that contains this workflow) cannot run
-    before merge; the first release and the first re-attach after merge
-    exercise them.
+    Hosted gates for the final head are recorded on the pull request. The
+    release path (a push to main with tag set, including a release created by a
+    later run than its merge push) and the re-attach path (a run started from a
+    CLI tag that contains this workflow) run for the first time after merge;
+    both fail closed on a mismatch.

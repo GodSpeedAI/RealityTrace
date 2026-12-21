@@ -52,10 +52,12 @@ attached at publish time:
 gh attestation verify <asset> --repo GodSpeedAI/RealityTrace
 ```
 
-This only succeeds when the release carries provenance. Every publishing run
-builds the commit it started from, so provenance is attached for a release and
-also when binaries are re-attached later (a run started from the tag with
-`attach_binaries`). `SHA256SUMS` is always present and is the baseline check.
+This only succeeds when the release carries provenance. Provenance is attached
+when the publishing run started from the release's own commit: for a release,
+and for binaries re-attached later (a run started from the tag with
+`attach_binaries`). A release created by a later run than its own merge has
+none (the attestation would name the wrong commit). `SHA256SUMS` is always
+present and is the baseline check.
 
 ---
 
