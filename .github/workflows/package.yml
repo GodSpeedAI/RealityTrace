@@ -5,23 +5,28 @@ name: Package
 #   macOS              universal .pkg/.dmg (arm64-only if the x86_64 slice fails)
 #   Windows x86_64     .zip and per-user Inno Setup .exe
 #
-# Reusable (workflow_call, called by release-please.yml) and runnable on push or
-# from the Actions UI for release-candidate validation. Every package is
+# Reusable (workflow_call, called by release-please.yml), runnable by hand for
+# release-candidate validation, and verified in pull requests. Every package is
 # INSTALLED on the runner that built it and functionally tested against real
 # evidence/ledger semantics before it is offered as an artifact.
 #
 # Packages are UNSIGNED: no Apple Developer ID and no Authenticode certificate.
 #
-# Identity: the version always comes from sxr-cli/Cargo.toml (the workspace has
-# its own independent version). A requested release must name that exact
-# version, and a tag ref must be the matching `realitytrace-v<version>` tag, so
-# artifacts built from one commit can never be published under another release.
+# Identity: every job builds the commit the run started from (github.sha): the
+# release commit on a push, the tag a re-attach was dispatched on, the branch or
+# tag chosen under "Use workflow for" on a manual run. No caller-typed ref is
+# ever checked out, so no dispatch input can choose the code this workflow runs
+# (CodeQL actions/cache-poisoning/poisonable-step, #17). The version always
+# comes from sxr-cli/Cargo.toml (the workspace has its own independent version).
+# A release run must name its `realitytrace-v<version>` tag and fails unless the
+# commit under build is that tag's commit, so artifacts built from one commit
+# can never be published under another release.
 
 on:
   workflow_call:
     inputs:
-      ref:
-        description: "Git ref to build (e.g. a realitytrace-v* tag). Empty builds the caller's commit."
+      tag:
+        description: "The realitytrace-v* release tag the calling commit must already be. Empty builds a candidate."
         type: string
         required: false
         default: ""
@@ -35,11 +40,20 @@ on:
         type: boolean
         required: false
         default: false
+  # Manual release-candidate validation. The ref to build is chosen with
+  # `gh workflow run package.yml --ref <branch or tag>` (the Actions UI's "Use
+  # workflow from"), never passed as an input: what gets built and checked out
+  # is github.ref itself.
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Expected CLI version or component tag. Empty reads sxr-cli/Cargo.toml."
+        type: string
+        required: false
+        default: ""
   # Verified in pull requests that touch packaging or the dependency graph.
-  # There is deliberately no `push:` or `workflow_dispatch:` trigger here: release
-  # builds are driven by release-please.yml via workflow_call, and manual runs use
-  # package-dispatch.yml (which passes no `ref:` input, avoiding cache-poisoning
-  # patterns flagged by CodeQL #17).
+  # There is deliberately no `push:` trigger here: release builds are driven by
+  # release-please.yml via workflow_call.
   pull_request:
     paths:
       - 'packaging/**'
@@ -54,11 +68,11 @@ concurrency:
   # Release builds (upload=true, tag ref) must never be cancelled by a later
   # run in the same group: a cancelled build leaves the GitHub Release created
   # with no assets, and publish-binaries is then skipped rather than failed, so
-  # the failure notice never runs. Only branch/PR candidates may be superseded,
-  # and they get their own event-scoped group so a manual dispatch can never
+  # the failure notice never runs. Only candidate builds may be superseded,
+  # and they get their own event-scoped group so a manual run can never
   # collide with a release build.
   group: >-
-    package-${{ inputs.upload && 'release' || github.event_name }}-${{ inputs.ref || github.ref }}
+    package-${{ inputs.upload && 'release' || github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ inputs.upload != true }}
 
 env:
@@ -86,15 +100,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || '' }}
+          # The commit this run started from, never a typed-in ref (#17). A
+          # release run needs the tag to prove it: fetch history and tags.
           persist-credentials: false
+          fetch-depth: ${{ inputs.tag == '' && 1 || 0 }}
+          fetch-tags: ${{ inputs.tag != '' }}
 
       - name: Resolve and validate the release identity
         id: version
         shell: bash
         env:
           REQUESTED: ${{ inputs.version || '' }}
-          REF: ${{ inputs.ref || '' }}
+          TAG: ${{ inputs.tag || '' }}
         run: |
           set -euo pipefail
           if [ -n "$REQUESTED" ]; then
@@ -102,26 +119,39 @@ jobs:
           else
             version=$(sh packaging/version.sh)
           fi
-          case "$REF" in
-            '') ;;
-            realitytrace-v*)
-              test "$REF" = "realitytrace-v${version}" || {
-                echo "::error::ref ${REF} is not the tag for CLI version ${version}"
+          commit=$(git rev-parse HEAD)
+          if [ -n "$TAG" ]; then
+            # A release build is the tagged commit itself. The tag is created on
+            # the release commit, so any other commit here is not that release.
+            tagged=$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)
+            test -n "$tagged" || { echo "::error::tag ${TAG} does not exist"; exit 1; }
+            test "$tagged" = "$commit" || {
+              echo "::error::this run builds ${commit}, but tag ${TAG} points at ${tagged}"
+              exit 1
+            }
+            case "$TAG" in
+              realitytrace-v*)
+                test "$TAG" = "realitytrace-v${version}" || {
+                  echo "::error::tag ${TAG} is not the tag for CLI version ${version}"
+                  exit 1
+                }
+                ;;
+              v*)
+                test "$TAG" = "v${version}" || {
+                  echo "::error::tag ${TAG} is not the tag for CLI version ${version}"
+                  exit 1
+                }
+                ;;
+              *)
+                echo "::error::tag ${TAG} is not a realitytrace-v* release tag"
                 exit 1
-              }
-              ;;
-            v*)
-              test "$REF" = "v${version}" || {
-                echo "::error::ref ${REF} is not the tag for CLI version ${version}"
-                exit 1
-              }
-              ;;
-            *)
-              echo "building branch/commit ref ${REF} as a candidate package for ${version}"
-              ;;
-          esac
+                ;;
+            esac
+            echo "Building release ${TAG} (realitytrace ${version}) from ${commit}"
+          else
+            echo "Building candidate package for realitytrace ${version} from ${commit}"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Building realitytrace ${version} from $(git rev-parse HEAD)"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -260,15 +290,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || '' }}
+          # The commit this run started from, never a typed-in ref (#17). A
+          # release run needs the tag to prove it: fetch history and tags.
           persist-credentials: false
+          fetch-depth: ${{ inputs.tag == '' && 1 || 0 }}
+          fetch-tags: ${{ inputs.tag != '' }}
 
       - name: Resolve and validate the release identity
         id: version
         shell: bash
         env:
           REQUESTED: ${{ inputs.version || '' }}
-          REF: ${{ inputs.ref || '' }}
+          TAG: ${{ inputs.tag || '' }}
         run: |
           set -euo pipefail
           if [ -n "$REQUESTED" ]; then
@@ -276,11 +309,25 @@ jobs:
           else
             version=$(sh packaging/version.sh)
           fi
-          case "$REF" in
-            '') ;;
-            realitytrace-v*) test "$REF" = "realitytrace-v${version}" || { echo "::error::ref ${REF} != realitytrace-v${version}"; exit 1; } ;;
-            v*) test "$REF" = "v${version}" || { echo "::error::ref ${REF} != v${version}"; exit 1; } ;;
-          esac
+          commit=$(git rev-parse HEAD)
+          if [ -n "$TAG" ]; then
+            # A release build is the tagged commit itself. The tag is created on
+            # the release commit, so any other commit here is not that release.
+            tagged=$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)
+            test -n "$tagged" || { echo "::error::tag ${TAG} does not exist"; exit 1; }
+            test "$tagged" = "$commit" || {
+              echo "::error::this run builds ${commit}, but tag ${TAG} points at ${tagged}"
+              exit 1
+            }
+            case "$TAG" in
+              realitytrace-v*) test "$TAG" = "realitytrace-v${version}" || { echo "::error::tag ${TAG} != realitytrace-v${version}"; exit 1; } ;;
+              v*) test "$TAG" = "v${version}" || { echo "::error::tag ${TAG} != v${version}"; exit 1; } ;;
+              *) echo "::error::tag ${TAG} is not a realitytrace-v* release tag"; exit 1 ;;
+            esac
+            echo "Building release ${TAG} (realitytrace ${version}) from ${commit}"
+          else
+            echo "Building candidate package for realitytrace ${version} from ${commit}"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
@@ -402,15 +449,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || '' }}
+          # The commit this run started from, never a typed-in ref (#17). A
+          # release run needs the tag to prove it: fetch history and tags.
           persist-credentials: false
+          fetch-depth: ${{ inputs.tag == '' && 1 || 0 }}
+          fetch-tags: ${{ inputs.tag != '' }}
 
       - name: Resolve and validate the release identity
         id: version
         shell: bash
         env:
           REQUESTED: ${{ inputs.version || '' }}
-          REF: ${{ inputs.ref || '' }}
+          TAG: ${{ inputs.tag || '' }}
         run: |
           set -euo pipefail
           if [ -n "$REQUESTED" ]; then
@@ -418,11 +468,25 @@ jobs:
           else
             version=$(sh packaging/version.sh)
           fi
-          case "$REF" in
-            '') ;;
-            realitytrace-v*) test "$REF" = "realitytrace-v${version}" || { echo "::error::ref ${REF} != realitytrace-v${version}"; exit 1; } ;;
-            v*) test "$REF" = "v${version}" || { echo "::error::ref ${REF} != v${version}"; exit 1; } ;;
-          esac
+          commit=$(git rev-parse HEAD)
+          if [ -n "$TAG" ]; then
+            # A release build is the tagged commit itself. The tag is created on
+            # the release commit, so any other commit here is not that release.
+            tagged=$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)
+            test -n "$tagged" || { echo "::error::tag ${TAG} does not exist"; exit 1; }
+            test "$tagged" = "$commit" || {
+              echo "::error::this run builds ${commit}, but tag ${TAG} points at ${tagged}"
+              exit 1
+            }
+            case "$TAG" in
+              realitytrace-v*) test "$TAG" = "realitytrace-v${version}" || { echo "::error::tag ${TAG} != realitytrace-v${version}"; exit 1; } ;;
+              v*) test "$TAG" = "v${version}" || { echo "::error::tag ${TAG} != v${version}"; exit 1; } ;;
+              *) echo "::error::tag ${TAG} is not a realitytrace-v* release tag"; exit 1 ;;
+            esac
+            echo "Building release ${TAG} (realitytrace ${version}) from ${commit}"
+          else
+            echo "Building candidate package for realitytrace ${version} from ${commit}"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
@@ -598,8 +662,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        # The caller's own commit, never `inputs.ref`: on a release that is the tagged commit, and this job
-        # publishes nothing, so it has no reason to run code from a ref someone typed in (#17).
+        # The commit this run started from, like every other job here: on a release
+        # that is the tagged commit, and this job publishes nothing (#17).
         with:
           persist-credentials: false
 

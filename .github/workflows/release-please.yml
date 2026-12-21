@@ -10,11 +10,11 @@ on:
         required: false
         type: boolean
         default: false
-      attach_binaries_tag:
-        description: 'Existing realitytrace-v* tag to (re)attach native binaries to. Leave empty to skip binary publication.'
+      attach_binaries:
+        description: 'Re-attach native binaries to the realitytrace-v* tag this run is started from (choose the tag under "Use workflow from").'
         required: false
-        type: string
-        default: ''
+        type: boolean
+        default: false
 
 concurrency:
   group: release-${{ github.ref }}
@@ -28,6 +28,9 @@ jobs:
   release-please:
     name: Release Please
     runs-on: ubuntu-latest
+    # No ref is typed into this workflow anywhere (#17): a re-attach is a run
+    # started from the tag itself, and the release planner must not run there.
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     # No root (".") component is configured, so the unprefixed
     # `release_created`/`tag_name` outputs are never set; use the any-release
     # flag and the CLI crate's path-prefixed outputs instead.
@@ -52,7 +55,12 @@ jobs:
   cargo-publish:
     name: Publish to crates.io
     needs: [release-please]
-    if: needs.release-please.outputs.release_created == 'true' || inputs.publish_now == true
+    # `!cancelled()` keeps this evaluable when the release planner was skipped
+    # (a run started from a tag); publish_now still needs the planner's tag.
+    if: >-
+      ${{ !cancelled() &&
+          (needs.release-please.outputs.release_created == 'true' ||
+           (inputs.publish_now == true && needs.release-please.result == 'success')) }}
     runs-on: ubuntu-latest
     # Up to RATE_LIMIT_MAX_WAITS (3) crates.io rate-limit waits of at most
     # RATE_LIMIT_MAX_WAIT_SECONDS (660s) each, plus packaging and verification.
@@ -78,15 +86,18 @@ jobs:
     name: Build and install-test native binaries
     needs: [release-please]
     # Only the CLI release (realitytrace-v*) produces binary artifacts. A
-    # maintainer can also re-attach binaries to an existing tag by dispatching
-    # this workflow with attach_binaries_tag. Tags are never moved.
+    # maintainer can also re-attach binaries to an existing tag by starting this
+    # workflow from the tag with attach_binaries. Tags are never moved.
+    # `!cancelled()` keeps this evaluable when the release planner was skipped.
     if: >-
-      needs.release-please.outputs.cli_release_created == 'true' ||
-      (github.event_name == 'workflow_dispatch' && inputs.attach_binaries_tag != '')
+      ${{ !cancelled() &&
+          (needs.release-please.outputs.cli_release_created == 'true' ||
+           (github.event_name == 'workflow_dispatch' && inputs.attach_binaries)) }}
     uses: ./.github/workflows/package.yml
     with:
-      ref: ${{ inputs.attach_binaries_tag || needs.release-please.outputs.tag_name }}
-      version: ${{ inputs.attach_binaries_tag || needs.release-please.outputs.tag_name }}
+      # The tag the calling commit must already be: the one just released, or
+      # the tag a re-attach was started from.
+      tag: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.release-please.outputs.tag_name }}
       upload: true
     permissions:
       contents: read
@@ -96,7 +107,7 @@ jobs:
     needs: [release-please, package-binaries]
     # Fail closed: nothing is attached unless every platform built, install-
     # tested, and recorded the same source commit.
-    if: needs.package-binaries.result == 'success'
+    if: ${{ !cancelled() && needs.package-binaries.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -104,12 +115,13 @@ jobs:
       id-token: write      # Sigstore keyless signing of the provenance
       attestations: write  # store the attestation on the repository
     env:
-      RELEASE_TAG: ${{ inputs.attach_binaries_tag || needs.release-please.outputs.tag_name }}
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && github.ref_name || needs.release-please.outputs.tag_name }}
     steps:
-      - name: Checkout the release tag
+      - name: Checkout the release commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.RELEASE_TAG }}
+          # The commit this run started from: the release commit on a push, the
+          # tag a re-attach was started from. Never a typed-in ref (#17).
           # Keep the write credential out of the checkout.
           persist-credentials: false
 
@@ -193,20 +205,9 @@ jobs:
           sha256sum -c --strict SHA256SUMS
           cat SHA256SUMS
 
-      - name: Compare the built commit with the run commit
-        id: source
-        run: |
-          set -euo pipefail
-          built="$(git rev-parse HEAD)"
-          if [ "$built" = "$GITHUB_SHA" ]; then
-            echo "attest=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "attest=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Built ${built} for ${RELEASE_TAG} but this run is for ${GITHUB_SHA}; no provenance attestation is attached because it would name the wrong commit."
-          fi
-
+      # The commit check above binds every package to this run's commit, so the
+      # attestation always names the commit that was built.
       - name: Attest build provenance
-        if: steps.source.outputs.attest == 'true'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*
@@ -223,4 +224,4 @@ jobs:
         run: |
           echo "::error::Native binaries were not attached for ${RELEASE_TAG}."
           echo "The GitHub Release may lack packages or carry a SHA256SUMS that does not match them."
-          echo "Recovery: rerun this workflow from the Actions UI with attach_binaries_tag=${RELEASE_TAG}; the upload step replaces assets with --clobber and never moves the tag."
+          echo "Recovery: start this workflow from the tag itself (gh workflow run release-please.yml --ref ${RELEASE_TAG} -f attach_binaries=true); the upload step replaces assets with --clobber and never moves the tag."
