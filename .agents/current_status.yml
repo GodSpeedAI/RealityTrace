@@ -139,7 +139,15 @@ package_cache_poisoning_17:
     commit is the tag's commit. package-dispatch.yml removed; install doc
     updated. An independent codex review found, and the second commit fixed, a
     release created by a later run than its merge push (it would have been left
-    without binaries) and the re-attach of non-CLI tags.
+    without binaries) and the re-attach of non-CLI tags. The second review found
+    the tag's commit exported under another name than its reader used (set -u
+    would have stopped every release before the upload); fixed in the third
+    commit, which also adds two tests to CI for the paths a pull request never
+    runs: scripts/tests/publish-binaries-steps.test.sh runs the
+    publish-binaries job's step scripts end to end against a fake gh and
+    fixture packages, and scripts/tests/package-identity-step.test.sh runs each
+    packaging job's identity step in a small git repository against the real
+    packaging/version.sh.
   verified: >-
     actionlint 1.7.12 over all workflows: 0 syntax or expression errors; the
     only shellcheck notes are the same pre-existing ones as on main. The
@@ -150,6 +158,12 @@ package_cache_poisoning_17:
     refused; a candidate build passes). The tag commit lookup of
     publish-binaries, run against the repository: resolves the CLI tags to their
     commits and fails for a name that is not a tag.
+    scripts/tests/publish-binaries-steps.test.sh: all 22 checks pass on this
+    head; with the misspelled export reintroduced 10 of 22 fail, in the three
+    scenarios that reach the upload.
+    scripts/tests/package-identity-step.test.sh: all 36 checks pass (the three
+    jobs: a release, a candidate, six refusals); with the tagged-commit check
+    removed, the three "tag points at another commit" cases fail.
   remaining: >-
     Hosted gates for the final head are recorded on the pull request. The
     release path (a push to main with tag set, including a release created by a

@@ -140,7 +140,7 @@ jobs:
             'tag '*) tag_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/${object#tag }" --jq .object.sha) ;;
             *) echo "::error::tag ${RELEASE_TAG} was not found in ${GITHUB_REPOSITORY}"; exit 1 ;;
           esac
-          echo "tag_commit=$tag_commit" >> "$GITHUB_ENV"
+          echo "TAG_COMMIT=$tag_commit" >> "$GITHUB_ENV"
           for os in linux-amd64 linux-arm64 macos windows; do
             file="dist/built-from-${os}.txt"
             test -f "$file" || { echo "::error::missing $file"; exit 1; }
