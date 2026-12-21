@@ -125,9 +125,37 @@ jobs:
       contents: write      # gh release upload
       id-token: write      # Sigstore keyless signing of the provenance
       attestations: write  # store the attestation on the repository
+      actions: read        # which other runs of this workflow are still in progress
     env:
       RELEASE_TAG: ${{ needs.release-please.outputs.cli_release_created == 'true' && needs.release-please.outputs.tag_name || github.ref_name }}
     steps:
+      # A re-attach replaces a release's files. If another run of this workflow
+      # is still in progress (the run that created the release, or an earlier
+      # re-attach), that run can write after this one and undo the repair, or
+      # be interrupted halfway and leave the release incomplete again. The
+      # writers of one tag queue (above), but nothing gives the older run
+      # precedence, so a re-attach refuses to write until it is the only run
+      # left. A run that creates a release is never refused.
+      - name: A re-attach writes alone
+        if: github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/realitytrace-v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          WORKFLOW: release-please.yml
+        run: |
+          set -euo pipefail
+          others="$(gh api --paginate "repos/$GH_REPO/actions/workflows/$WORKFLOW/runs?per_page=100" \
+            --jq '.workflow_runs[] | select(.id != (env.RUN_ID | tonumber) and .status != "completed") | "\(.status)\t\(.event)\t\(.head_branch)\t\(.html_url)"')" \
+            || { echo "::error::could not list the runs of $WORKFLOW; refusing to write a release while another run may still be writing it"; exit 1; }
+          if [ -n "$others" ]; then
+            printf '%s\n' "$others" >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::another run of $WORKFLOW is still in progress (listed in the summary). Cancel it or wait for it to finish, then start the re-attach again."
+            exit 1
+          fi
+          echo "no other run of $WORKFLOW is in progress"
+
       - name: Download every native package
         uses: actions/download-artifact@v4
         with:

@@ -110,7 +110,7 @@ trace_correlation_sxr_142:
   remaining: "NOT_RUN pg0 (n/a), other platforms (PR CI), live E2E (owner gateway pending). SEA-Forge and Cognate vendored schema copies unedited here; amend in their lanes (incl. SEA DIGESTS pin) before emitters send trace_id. Local commit only; no push/PR."
 
 package_cache_poisoning_17:
-  recorded_at: "2026-12-21T22:19:00Z"
+  recorded_at: "2026-12-21T22:38:00Z"
   branch: fix/package-cache-poisoning-17
   base: 1d3b6f787709c6b8ecc67029f96f64b106f5a918
   ticket: "GodSpeedAI/RealityTrace#17 (pull request #36)"
@@ -158,7 +158,17 @@ package_cache_poisoning_17:
     Its other findings were already answered by the third commit: the planner's
     tag is used for a release the planner created, the re-attach requires
     refs/tags/realitytrace-v*, and packaging builds the tag's commit, not the
-    run's.
+    run's. The CodeRabbit review of the fourth commit found that the queue
+    gives the older run no precedence: a re-attach started while the run that
+    made the release is still in progress can write first and be replaced
+    after, or be interrupted and leave the release incomplete again. Fixed in
+    the fifth commit: the publish job refuses a re-attach while any other run
+    of release-please.yml is not completed (actions: read), and a failed
+    listing refuses as well; a release run is never refused. publish-binaries
+    -steps.test.sh now follows the one re-attach-only condition of the job,
+    runs the guard in four more scenarios, requires the attestation step to
+    keep its condition on the source step, and syntax-checks what it extracts;
+    ci.yml syntax-checks every test script before running it.
   verified: >-
     actionlint 1.7.12 over all workflows: 0 syntax or expression errors; the
     only shellcheck notes are the same seven pre-existing ones as on main.
@@ -173,9 +183,15 @@ package_cache_poisoning_17:
     refused; a candidate build passes). The tag commit lookup of
     publish-binaries, run against the repository: resolves the CLI tags to their
     commits and fails for a name that is not a tag.
-    scripts/tests/publish-binaries-steps.test.sh: all 22 checks pass on this
-    head; with the misspelled export reintroduced 10 of 22 fail, in the three
-    scenarios that reach the upload.
+    scripts/tests/publish-binaries-steps.test.sh: all 35 checks pass on this
+    head (seven run steps), including a re-attach alone on an annotated tag, a
+    re-attach while another run is in progress (refused before any write, the
+    other run named in the summary), a re-attach whose run listing fails
+    (refused), and a release run that is not held back by another run. With
+    the misspelled export reintroduced 10 of the original 22 fail; with the
+    guard ignoring other runs 4 of 35 fail; with the guard applied to release
+    runs 3 of 35 fail; with the attestation step's condition removed the
+    extraction refuses to start.
     scripts/tests/package-identity-step.test.sh: all 36 checks pass (the three
     jobs: a release, a candidate, six refusals); with the tagged-commit check
     removed, the three "tag points at another commit" cases fail.
@@ -184,8 +200,11 @@ package_cache_poisoning_17:
     release path (a push to main with tag set, including a release created by a
     later run than its merge push) and the re-attach path (a run started from a
     CLI tag that contains this workflow) run for the first time after merge;
-    both fail closed on a mismatch. Writers of one release now queue, but a
-    re-attach whose macOS build chooses another variant than the original run
+    both fail closed on a mismatch. A re-attach uses the workflow file stored
+    on its tag, so it exists only for tags whose commit carries it; the
+    earlier tags realitytrace-v0.5.0 to v0.6.2 keep the previous route
+    (attach_binaries_tag), and their releases already carry all nine files.
+    Writers of one release queue, but a re-attach whose macOS build chooses another variant than the original run
     leaves the original variant's differently named .pkg and .dmg on the
     release, unlisted by the new SHA256SUMS; the publisher does not delete
     assets, so such a file is removed by hand.

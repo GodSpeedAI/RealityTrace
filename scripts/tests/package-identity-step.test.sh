@@ -74,6 +74,7 @@ NEXT_COMMIT=$(git -C "$WORK/repo" rev-parse HEAD)
 # run_identity <script> <commit> <TAG> <REQUESTED>; the step's output and log
 # land in $WORK/out and $WORK/log.
 run_identity() {
+  bash -n "$1" # the script is extracted from the workflow: a syntax error is not a refusal
   : > "$WORK/out"
   (
     cd "$WORK/repo"
