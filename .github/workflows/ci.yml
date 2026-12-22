@@ -44,7 +44,11 @@ jobs:
         if: steps.docs.outputs.only != 'true'
         run: |
           bash -n scripts/publish-crates.sh
+          for test in scripts/tests/*.test.sh; do bash -n "$test"; done
           scripts/tests/rate-limit-wait.test.sh
+          scripts/tests/publish-binaries-steps.test.sh
+          scripts/tests/package-identity-step.test.sh
+          scripts/tests/release-writer-serialization.test.sh
 
       - name: Check code formatting
         if: steps.docs.outputs.only != 'true'

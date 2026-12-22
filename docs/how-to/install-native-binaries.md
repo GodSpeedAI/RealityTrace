@@ -53,10 +53,21 @@ gh attestation verify <asset> --repo GodSpeedAI/RealityTrace
 ```
 
 This only succeeds when the release carries provenance. Provenance is attached
-automatically when the publishing run itself built the release tag; a release
-whose binaries were re-attached later via `attach_binaries_tag` intentionally
-has none (the attestation would name the wrong commit). `SHA256SUMS` is always
+when the publishing run started from the release's own commit: for a release,
+and for binaries re-attached later (a run started from the tag with
+`attach_binaries`). A release created by a later run than its own merge has
+none (the attestation would name the wrong commit). `SHA256SUMS` is always
 present and is the baseline check.
+
+Re-attaching is for maintainers: start the Release workflow from the release's
+own tag (`gh workflow run release-please.yml --ref realitytrace-v<version> -f
+attach_binaries=true`). GitHub runs the workflow file stored on that tag, so
+this applies to tags whose commit carries that file. The earlier tags
+`realitytrace-v0.5.0` to `realitytrace-v0.6.2` store the previous workflow and
+keep its own route (`attach_binaries_tag`), and each of their releases already
+carries all nine files. A re-attach replaces a release's files, so it refuses to
+run while another Release run is still in progress: cancel that run or wait for
+it to finish, then start the re-attach again.
 
 ---
 

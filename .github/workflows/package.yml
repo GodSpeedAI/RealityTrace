@@ -5,23 +5,32 @@ name: Package
 #   macOS              universal .pkg/.dmg (arm64-only if the x86_64 slice fails)
 #   Windows x86_64     .zip and per-user Inno Setup .exe
 #
-# Reusable (workflow_call, called by release-please.yml) and runnable on push or
-# from the Actions UI for release-candidate validation. Every package is
+# Reusable (workflow_call, called by release-please.yml), runnable by hand for
+# release-candidate validation, and verified in pull requests. Every package is
 # INSTALLED on the runner that built it and functionally tested against real
 # evidence/ledger semantics before it is offered as an artifact.
 #
 # Packages are UNSIGNED: no Apple Developer ID and no Authenticode certificate.
 #
-# Identity: the version always comes from sxr-cli/Cargo.toml (the workspace has
-# its own independent version). A requested release must name that exact
-# version, and a tag ref must be the matching `realitytrace-v<version>` tag, so
-# artifacts built from one commit can never be published under another release.
+# Identity: every job builds the commit the run started from (github.sha): the
+# branch or tag chosen under "Use workflow from" on a manual run, or a pull
+# request's merge commit. A release run builds its `realitytrace-v<version>`
+# tag's commit instead, and fails unless the commit under build is that tag's
+# commit and the tag names the CLI version, so artifacts built from one commit
+# can never be published under another release.
+#
+# `tag` is the only ref any job ever checks out besides github.ref, and it is
+# never typed in: release-please.yml sets it from the release planner's output
+# or from the tag a re-attach run was started on. No dispatch input can choose
+# the code this workflow runs (CodeQL
+# actions/cache-poisoning/poisonable-step, #17). The version always comes from
+# sxr-cli/Cargo.toml (the workspace has its own independent version).
 
 on:
   workflow_call:
     inputs:
-      ref:
-        description: "Git ref to build (e.g. a realitytrace-v* tag). Empty builds the caller's commit."
+      tag:
+        description: "The realitytrace-v* release tag to build. Empty builds the triggering commit as a candidate."
         type: string
         required: false
         default: ""
@@ -35,8 +44,10 @@ on:
         type: boolean
         required: false
         default: false
-  # A manual run builds the branch or tag chosen in "Use workflow from" (`gh workflow run --ref`).
-  # It takes no free-text ref: checking one out here would run it with the default branch's caches.
+  # Manual release-candidate validation. The ref to build is chosen with
+  # `gh workflow run package.yml --ref <branch or tag>` (the Actions UI's "Use
+  # workflow from"), never passed as an input: what gets built and checked out
+  # is github.ref itself.
   workflow_dispatch:
     inputs:
       version:
@@ -45,9 +56,8 @@ on:
         required: false
         default: ""
   # Verified in pull requests that touch packaging or the dependency graph.
-  # There is deliberately no `push:` trigger: the full four-platform matrix is
-  # too expensive to run on every branch push, and release builds are driven by
-  # release-please.yml via workflow_call (or a manual dispatch against a tag).
+  # There is deliberately no `push:` trigger here: release builds are driven by
+  # release-please.yml via workflow_call.
   pull_request:
     paths:
       - 'packaging/**'
@@ -59,14 +69,15 @@ permissions:
   contents: read
 
 concurrency:
-  # Release builds (upload=true, tag ref) must never be cancelled by a later
-  # run in the same group: a cancelled build leaves the GitHub Release created
-  # with no assets, and publish-binaries is then skipped rather than failed, so
-  # the failure notice never runs. Only branch/PR candidates may be superseded,
-  # and they get their own event-scoped group so a manual dispatch can never
-  # collide with a release build.
-  group: >-
-    package-${{ inputs.upload && 'release' || github.event_name }}-${{ inputs.ref || github.ref }}
+  # Release builds (upload=true) must never be cancelled by a later run in the
+  # same group: a cancelled build leaves the GitHub Release created with no
+  # assets, and publish-binaries is then skipped rather than failed, so the
+  # failure notice never runs. A release build is keyed by its tag, not by the
+  # ref of the run that started it: the run that creates a release and a
+  # re-attach started from the tag build the same release, one after the other
+  # (#17). Only candidate builds may be superseded, and they get their own
+  # event-and-ref group so a manual run can never collide with a release build.
+  group: ${{ inputs.upload && format('package-release-{0}', inputs.tag) || format('package-{0}-{1}', github.event_name, github.ref) }}
   cancel-in-progress: ${{ inputs.upload != true }}
 
 env:
@@ -94,7 +105,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || '' }}
+          # The triggering commit, or a release run's own tag (#17). Never a
+          # typed-in ref.
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || '' }}
+          fetch-tags: ${{ inputs.tag != '' }}
           persist-credentials: false
 
       - name: Resolve and validate the release identity
@@ -102,7 +116,7 @@ jobs:
         shell: bash
         env:
           REQUESTED: ${{ inputs.version || '' }}
-          REF: ${{ inputs.ref || '' }}
+          TAG: ${{ inputs.tag || '' }}
         run: |
           set -euo pipefail
           if [ -n "$REQUESTED" ]; then
@@ -110,32 +124,30 @@ jobs:
           else
             version=$(sh packaging/version.sh)
           fi
-          case "$REF" in
-            '') ;;
-            realitytrace-v*)
-              test "$REF" = "realitytrace-v${version}" || {
-                echo "::error::ref ${REF} is not the tag for CLI version ${version}"
-                exit 1
-              }
-              ;;
-            v*)
-              test "$REF" = "v${version}" || {
-                echo "::error::ref ${REF} is not the tag for CLI version ${version}"
-                exit 1
-              }
-              ;;
-            *)
-              echo "building branch/commit ref ${REF} as a candidate package for ${version}"
-              ;;
-          esac
+          commit=$(git rev-parse HEAD)
+          if [ -n "$TAG" ]; then
+            # A release build is the tagged commit itself, and only the CLI
+            # component's tag names a release that carries these binaries.
+            test "$TAG" = "realitytrace-v${version}" || {
+              echo "::error::tag ${TAG} is not the tag for CLI version ${version}"
+              exit 1
+            }
+            tagged=$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)
+            test "$tagged" = "$commit" || {
+              echo "::error::this run builds ${commit}, but tag ${TAG} points at ${tagged:-nothing}"
+              exit 1
+            }
+            echo "Building release ${TAG} (realitytrace ${version}) from ${commit}"
+          else
+            echo "Building candidate package for realitytrace ${version} from ${commit}"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Building realitytrace ${version} from $(git rev-parse HEAD)"
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - name: Restore cargo cache (read-only)
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry/index/
@@ -268,7 +280,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || '' }}
+          # The triggering commit, or a release run's own tag (#17). Never a
+          # typed-in ref.
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || '' }}
+          fetch-tags: ${{ inputs.tag != '' }}
           persist-credentials: false
 
       - name: Resolve and validate the release identity
@@ -276,7 +291,7 @@ jobs:
         shell: bash
         env:
           REQUESTED: ${{ inputs.version || '' }}
-          REF: ${{ inputs.ref || '' }}
+          TAG: ${{ inputs.tag || '' }}
         run: |
           set -euo pipefail
           if [ -n "$REQUESTED" ]; then
@@ -284,11 +299,17 @@ jobs:
           else
             version=$(sh packaging/version.sh)
           fi
-          case "$REF" in
-            '') ;;
-            realitytrace-v*) test "$REF" = "realitytrace-v${version}" || { echo "::error::ref ${REF} != realitytrace-v${version}"; exit 1; } ;;
-            v*) test "$REF" = "v${version}" || { echo "::error::ref ${REF} != v${version}"; exit 1; } ;;
-          esac
+          commit=$(git rev-parse HEAD)
+          if [ -n "$TAG" ]; then
+            # A release build is the tagged commit itself, and only the CLI
+            # component's tag names a release that carries these binaries.
+            test "$TAG" = "realitytrace-v${version}" || { echo "::error::tag ${TAG} is not the tag for CLI version ${version}"; exit 1; }
+            tagged=$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)
+            test "$tagged" = "$commit" || { echo "::error::this run builds ${commit}, but tag ${TAG} points at ${tagged:-nothing}"; exit 1; }
+            echo "Building release ${TAG} (realitytrace ${version}) from ${commit}"
+          else
+            echo "Building candidate package for realitytrace ${version} from ${commit}"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
@@ -410,7 +431,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || '' }}
+          # The triggering commit, or a release run's own tag (#17). Never a
+          # typed-in ref.
+          ref: ${{ inputs.tag != '' && format('refs/tags/{0}', inputs.tag) || '' }}
+          fetch-tags: ${{ inputs.tag != '' }}
           persist-credentials: false
 
       - name: Resolve and validate the release identity
@@ -418,7 +442,7 @@ jobs:
         shell: bash
         env:
           REQUESTED: ${{ inputs.version || '' }}
-          REF: ${{ inputs.ref || '' }}
+          TAG: ${{ inputs.tag || '' }}
         run: |
           set -euo pipefail
           if [ -n "$REQUESTED" ]; then
@@ -426,11 +450,17 @@ jobs:
           else
             version=$(sh packaging/version.sh)
           fi
-          case "$REF" in
-            '') ;;
-            realitytrace-v*) test "$REF" = "realitytrace-v${version}" || { echo "::error::ref ${REF} != realitytrace-v${version}"; exit 1; } ;;
-            v*) test "$REF" = "v${version}" || { echo "::error::ref ${REF} != v${version}"; exit 1; } ;;
-          esac
+          commit=$(git rev-parse HEAD)
+          if [ -n "$TAG" ]; then
+            # A release build is the tagged commit itself, and only the CLI
+            # component's tag names a release that carries these binaries.
+            test "$TAG" = "realitytrace-v${version}" || { echo "::error::tag ${TAG} is not the tag for CLI version ${version}"; exit 1; }
+            tagged=$(git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" || true)
+            test "$tagged" = "$commit" || { echo "::error::this run builds ${commit}, but tag ${TAG} points at ${tagged:-nothing}"; exit 1; }
+            echo "Building release ${TAG} (realitytrace ${version}) from ${commit}"
+          else
+            echo "Building candidate package for realitytrace ${version} from ${commit}"
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Install Rust toolchain
@@ -606,8 +636,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-        # The caller's own commit, never `inputs.ref`: on a release that is the tagged commit, and this job
-        # publishes nothing, so it has no reason to run code from a ref someone typed in (#17).
+        # The commit this run started from, like a candidate build: on a release that
+        # is the release commit or later, and this job publishes nothing (#17).
         with:
           persist-credentials: false
 
