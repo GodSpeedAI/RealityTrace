@@ -166,6 +166,8 @@ run_job() { # run_job <dir> <run commit> <tag object type> <tag object sha> <ann
       JOB_RESULT=fail JOB_FAILED_STEP=$(basename "$step")
       mv "$out.log" "$d/failed.log"
       rm -f "$out"
+      # Counted here too: a step may upload and then fail.
+      JOB_UPLOADS=$(grep -c '^gh release upload ' "$d/gh-calls" || true)
       return 0
     }
     if grep -q '^attest=' "$out"; then

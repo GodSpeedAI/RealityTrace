@@ -50,6 +50,12 @@ for job in ("linux", "macos", "windows"):
 print("linux, macos, windows")
 PY
 
+# The scripts come from the workflow: a syntax error is not a refusal. Checked
+# here, where a failure stops the test; inside `if run_identity` it would not.
+for script in "$WORK/steps"/*.sh; do
+  bash -n "$script"
+done
+
 # A repository with a released 9.9.9, a later 10.0.0, and the tags to refuse.
 (
   cd "$WORK/repo"
@@ -74,7 +80,6 @@ NEXT_COMMIT=$(git -C "$WORK/repo" rev-parse HEAD)
 # run_identity <script> <commit> <TAG> <REQUESTED>; the step's output and log
 # land in $WORK/out and $WORK/log.
 run_identity() {
-  bash -n "$1" # the script is extracted from the workflow: a syntax error is not a refusal
   : > "$WORK/out"
   (
     cd "$WORK/repo"
