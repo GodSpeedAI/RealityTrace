@@ -1,6 +1,6 @@
 [package]
 name = "realitytrace"
-version = "0.6.4"
+version = "0.6.5"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -14,12 +14,12 @@ name = "realitytrace"
 path = "src/main.rs"
 
 [dependencies]
-sxr-core = { version = "0.7.3", path = "../sxr-core" }
-sxr-ledger = { version = "0.7.1", path = "../sxr-ledger" }
-sxr-git = { version = "0.5.2", path = "../sxr-git" }
-sxr-df = { version = "0.3.6", path = "../sxr-df" }
-sxr-verify = { version = "0.8.0", path = "../sxr-verify" }
-sxr-observed = { version = "0.7.0", path = "../sxr-observed" }
+sxr-core = { version = "0.7.4", path = "../sxr-core" }
+sxr-ledger = { version = "0.7.2", path = "../sxr-ledger" }
+sxr-git = { version = "0.5.3", path = "../sxr-git" }
+sxr-df = { version = "0.3.7", path = "../sxr-df" }
+sxr-verify = { version = "0.9.0", path = "../sxr-verify" }
+sxr-observed = { version = "0.7.1", path = "../sxr-observed" }
 serde.workspace = true
 serde_json.workspace = true
 time.workspace = true
