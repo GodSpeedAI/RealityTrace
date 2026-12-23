@@ -146,7 +146,6 @@ fn assert_micros_z_shape(text: &str) {
 
 #[test]
 fn fixed_clock_envelope_created_at_is_micros_z_for_accepted_inputs() {
-    let home = Home::new();
     let mut checked = 0;
     // every fractional-second shape and offset kind, sampled from the corpus
     let accepted: Vec<Value> = corpus("parse_corpus")
@@ -161,6 +160,8 @@ fn fixed_clock_envelope_created_at_is_micros_z_for_accepted_inputs() {
     for e in accepted.iter().step_by(4) {
         let input = e["input"].as_str().unwrap();
         let utc = e["strict"]["ok"]["utc"].as_str().unwrap();
+        // Enrolling again returns the first record, so each clock gets its own home.
+        let home = Home::new();
         let out = home.enroll(Some(input));
         assert!(
             out.status.success(),
