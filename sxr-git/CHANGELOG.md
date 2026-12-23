@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.1](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-git-v0.5.0...sxr-git-v0.5.1) (2026-12-22)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.1 to 0.7.2
+
 ## [0.5.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-git-v0.4.0...sxr-git-v0.5.0) (2026-12-18)
 
 
