@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.5.2](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-git-v0.5.1...sxr-git-v0.5.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* **cli:** enrolling a repository again returns its enrollment ([#37](https://github.com/GodSpeedAI/RealityTrace/issues/37)) ([892847e](https://github.com/GodSpeedAI/RealityTrace/commit/892847e9bcf05e50cba8b04e379b4245ab1fd0d2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.2 to 0.7.3
+
 ## [0.5.1](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-git-v0.5.0...sxr-git-v0.5.1) (2026-12-22)
 
 

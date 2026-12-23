@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.6.4](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.6.3...realitytrace-v0.6.4) (2026-12-23)
+
+
+### Bug Fixes
+
+* **cli:** enrolling a repository again returns its enrollment ([#37](https://github.com/GodSpeedAI/RealityTrace/issues/37)) ([892847e](https://github.com/GodSpeedAI/RealityTrace/commit/892847e9bcf05e50cba8b04e379b4245ab1fd0d2))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.2 to 0.7.3
+    * sxr-ledger bumped from 0.7.0 to 0.7.1
+    * sxr-git bumped from 0.5.1 to 0.5.2
+    * sxr-df bumped from 0.3.5 to 0.3.6
+    * sxr-verify bumped from 0.7.0 to 0.8.0
+    * sxr-observed bumped from 0.6.0 to 0.7.0
+
 ## [0.6.3](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.6.2...realitytrace-v0.6.3) (2026-12-22)
 
 

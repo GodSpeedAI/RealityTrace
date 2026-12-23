@@ -1,9 +1,9 @@
 {
-  "sxr-core": "0.7.2",
-  "sxr-ledger": "0.7.0",
-  "sxr-git": "0.5.1",
-  "sxr-df": "0.3.5",
-  "sxr-verify": "0.7.0",
-  "sxr-observed": "0.6.0",
-  "sxr-cli": "0.6.3"
+  "sxr-core": "0.7.3",
+  "sxr-ledger": "0.7.1",
+  "sxr-git": "0.5.2",
+  "sxr-df": "0.3.6",
+  "sxr-verify": "0.8.0",
+  "sxr-observed": "0.7.0",
+  "sxr-cli": "0.6.4"
 }
