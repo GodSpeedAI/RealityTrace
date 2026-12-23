@@ -27,22 +27,41 @@ pub fn repo_enroll(ctx: &Ctx, path: &str) -> Result<Value> {
     }
     let evidence = sxr_git::discover(&sxr_git::GitCli, &fs_path)
         .map_err(|e| anyhow!("discover {}: {e}", fs_path.display()))?;
-    let (repo_id, checkout_id) = (
-        crate::determinism::mint_id("repo_id"),
-        crate::determinism::mint_id("checkout_id"),
-    );
     let identity_evidence = sxr_git::evidence_of(&evidence, &fs_path);
-    let enrollment = Enrollment {
-        repo_id: repo_id.clone(),
-        checkout_id,
-        filesystem_path: fs_path.clone(),
-        created_at: sxr_core::timefmt::to_rfc3339_micros_z(crate::determinism::now_utc()),
-        identity_evidence,
+    // Looking for an enrollment and making one are one step, so two enrolls at once give one.
+    std::fs::create_dir_all(&ctx.data_root).context("create data directory")?;
+    let lock_path = ctx.data_root.join("enroll.lock");
+    let _enrolling = sxr_ledger::writer_lock::WriterLock::acquire(&lock_path, 30)
+        .map_err(|e| anyhow!("enroll lock on {}: {e}", lock_path.display()))?;
+    let enrollment = match enrolled_at(ctx, &fs_path, &identity_evidence)? {
+        Some(existing) => existing,
+        None => {
+            let new = Enrollment {
+                repo_id: crate::determinism::mint_id("repo_id"),
+                checkout_id: crate::determinism::mint_id("checkout_id"),
+                filesystem_path: fs_path.clone(),
+                created_at: sxr_core::timefmt::to_rfc3339_micros_z(crate::determinism::now_utc()),
+                identity_evidence,
+            };
+            ctx.ensure_repo_dir(&new.repo_id)?;
+            state::write_enrollment(ctx, &new)?;
+            new
+        }
     };
-    ctx.ensure_repo_dir(&repo_id)?;
-    state::write_enrollment(ctx, &enrollment)?;
+    let repo_id = enrollment.repo_id.clone();
 
     let mut repo = open_repo_ledger(ctx, &repo_id)?;
+    // An enroll that stopped before its record is completed here; one that has it is left as it is.
+    let recorded = repo
+        .ledger
+        .read_all()
+        .map_err(|e| anyhow!("read: {e}"))?
+        .into_iter()
+        .find(|row| row.record_kind == RecordKind::RepoEnrolled.as_str());
+    if let Some(row) = recorded {
+        let pos = sxr_core::LedgerPosition::new(row.ledger_id.clone(), row.append_ordinal);
+        return enrolled_output(&enrollment, &pos);
+    }
     let sections = json!({
         "states": [{"state_id": "state:enroll", "state_type": "repository", "scope": format!("repo:{repo_id}")}],
         "transformations": [{"transformation_id": "tx:enroll", "transformation_type": "enrollment"}]
@@ -64,17 +83,63 @@ pub fn repo_enroll(ctx: &Ctx, path: &str) -> Result<Value> {
         subject_refs,
         None,
     )?;
+    enrolled_output(&enrollment, &pos)
+}
+
+/// The enrollment of the repository at this path, if it has one. An error when that cannot be told.
+fn enrolled_at(
+    ctx: &Ctx,
+    path: &std::path::Path,
+    observed: &sxr_git::IdentityEvidence,
+) -> Result<Option<Enrollment>> {
+    use sxr_git::matcher::{SamePlace, at_same_place};
+    let (mut same, mut unclear) = (Vec::new(), Vec::new());
+    for enrollment in state::list_enrollments(ctx)? {
+        if enrollment.filesystem_path != path {
+            continue;
+        }
+        match at_same_place(&enrollment.identity_evidence, observed) {
+            SamePlace::Same => same.push(enrollment),
+            SamePlace::Unclear => unclear.push(enrollment),
+            SamePlace::Different => {}
+        }
+    }
+    let ids = |list: &[Enrollment]| {
+        let ids: Vec<&str> = list.iter().map(|e| e.repo_id.as_str()).collect();
+        ids.join(", ")
+    };
+    if same.len() > 1 {
+        bail!(
+            "{} has several enrollments ({}): use the one whose ledger you mean",
+            path.display(),
+            ids(&same)
+        );
+    }
+    if same.is_empty() && !unclear.is_empty() {
+        bail!(
+            "cannot tell whether {} is the repository enrolled there as {}: its history or remote changed. If it is, use that repo id",
+            path.display(),
+            ids(&unclear)
+        );
+    }
+    Ok(same.pop())
+}
+
+fn enrolled_output(enrollment: &Enrollment, pos: &sxr_core::LedgerPosition) -> Result<Value> {
     Ok(output::output(vec![
-        ("repo_id", json!(repo_id)),
+        ("repo_id", json!(enrollment.repo_id)),
         ("checkout_id", json!(enrollment.checkout_id)),
         (
             "identity_evidence",
             serde_json::to_value(&enrollment.identity_evidence)?,
         ),
-        ("filesystem_path", json!(fs_path.to_string_lossy())),
+        (
+            "filesystem_path",
+            json!(enrollment.filesystem_path.to_string_lossy()),
+        ),
         ("state", json!("enrolled")),
         ("durability", json!("committed")),
-        ("ledger_position", ledger_position_json(&pos)),
+        ("ledger_position", ledger_position_json(pos)),
     ]))
 }
 

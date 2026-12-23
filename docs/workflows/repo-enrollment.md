@@ -84,7 +84,7 @@ sequenceDiagram
 ## 5. Failure Branches
 - **Target Path Not Found**: Exits with code 2 (`path does not exist`).
 - **Not a Git Repository**: `discover` fails with `DiscoveryError::NotAGitRepo`; CLI exits with code 2.
-- **Repository Already Enrolled**: If path matches an existing enrollment, returns existing `repo_id` idempotently.
+- **Repository Already Enrolled**: The same repository at the same path returns its existing ids and adds no record; an enroll that stopped before its ledger record is completed. A different repository at that path gets its own enrollment. If the history or remote changed so that this cannot be told, or if the path already has several enrollments of the repository, the command fails and names them.
 - **Missing Semantic Entry File**: `semantic configure` checks that the specified `.sea` file exists relative to the semantic root; exits with code 3 if missing.
 
 ---

@@ -5,6 +5,40 @@
 
 use crate::identity::{ContinuityVerdict, IdentityEvidence};
 
+/// Whether the repository now at a path is the one enrolled there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SamePlace {
+    Same,
+    Different,
+    /// The evidence fits both answers; only a person can say.
+    Unclear,
+}
+
+/// Compare the repository found at a path with one enrolled at that same path.
+/// The path alone proves nothing: another repository may have taken its place.
+pub fn at_same_place(enrolled: &IdentityEvidence, observed: &IdentityEvidence) -> SamePlace {
+    let shares = |a: &[String], b: &[String]| a.iter().any(|x| b.contains(x));
+    let (before, now) = (&enrolled.root_commits, &observed.root_commits);
+    let same_remotes = shares(&enrolled.remotes, &observed.remotes);
+    let other_remotes =
+        !enrolled.remotes.is_empty() && !observed.remotes.is_empty() && !same_remotes;
+    if !before.is_empty() && !now.is_empty() {
+        return match (shares(before, now), other_remotes) {
+            (false, _) => SamePlace::Different,
+            // A fork has the same first commit and another remote (AC-IDENTITY-003).
+            (true, true) => SamePlace::Unclear,
+            (true, false) => SamePlace::Same,
+        };
+    }
+    // Without commits on one side only equal evidence, or a shared remote, says it is the same.
+    let equal = before == now && enrolled.remotes == observed.remotes;
+    if equal || same_remotes {
+        SamePlace::Same
+    } else {
+        SamePlace::Unclear
+    }
+}
+
 /// Match observed evidence against enrolled repositories.
 ///
 /// Verdicts:
