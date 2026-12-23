@@ -25,6 +25,21 @@
 			"transcriptPath": "/home/sprime01/.local/share/opencode/opencode.db#ses_fd0e172a8ffeKWie0e7uhmApEW",
 			"lineNumber": 9,
 			"updatedAt": "2026-08-24T22:44:27.331Z"
+		},
+		"/home/sprime01/.codex/sessions/2026/12/23/rollout-2026-12-23T14-18-21-01a2a457-1764-77b2-91f8-56f258cfa31e.jsonl": {
+			"transcriptPath": "/home/sprime01/.codex/sessions/2026/12/23/rollout-2026-12-23T14-18-21-01a2a457-1764-77b2-91f8-56f258cfa31e.jsonl",
+			"lineNumber": 100,
+			"updatedAt": "2026-12-23T19:28:06.928Z"
+		},
+		"/home/sprime01/.codex/sessions/2026/12/23/rollout-2026-12-23T14-19-22-01a2a458-07c5-7532-afe4-5efe4c03c94b.jsonl": {
+			"transcriptPath": "/home/sprime01/.codex/sessions/2026/12/23/rollout-2026-12-23T14-19-22-01a2a458-07c5-7532-afe4-5efe4c03c94b.jsonl",
+			"lineNumber": 49,
+			"updatedAt": "2026-12-23T19:28:06.932Z"
+		},
+		"/home/sprime01/.codex/sessions/2026/12/23/rollout-2026-12-23T14-19-30-01a2a458-26ff-7ec2-817e-34afa67d5797.jsonl": {
+			"transcriptPath": "/home/sprime01/.codex/sessions/2026/12/23/rollout-2026-12-23T14-19-30-01a2a458-26ff-7ec2-817e-34afa67d5797.jsonl",
+			"lineNumber": 44,
+			"updatedAt": "2026-12-23T19:28:06.934Z"
 		}
 	}
 }

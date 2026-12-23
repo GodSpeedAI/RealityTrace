@@ -336,3 +336,211 @@ ERROR
 [2026-12-09T22:04:46.007Z] INFO  [PrePushHook] [trace=de2612c49b88d0fc43a88ef1cbf2c75a] pre-push: recorded 1 commit(s) across 1 pushed ref(s)
 [2026-12-09T22:04:46.011Z] INFO  [PrePushHook] [trace=de2612c49b88d0fc43a88ef1cbf2c75a] Recorded 1 commit(s) for later sync — not signed in to Jolli
 [2026-12-09T22:04:46.019Z] INFO  [StorageFactory] [trace=de2612c49b88d0fc43a88ef1cbf2c75a] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_cge-lanes/sxr-213
+[2026-12-23T19:15:53.514Z] INFO  [PrepareMsgHook] === Prepare-commit-msg hook started (source: message) ===
+[2026-12-23T19:15:53.544Z] INFO  [PrepareMsgHook] === Prepare-commit-msg hook finished ===
+[2026-12-23T19:15:53.996Z] INFO  [PostCommitHook] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Detected operation: commit
+[2026-12-23T19:15:54.004Z] INFO  [PostCommitHook] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Enqueued: type=commit hash=93c76124
+[2026-12-23T19:15:54.004Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Launching background worker
+[2026-12-23T19:15:54.006Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Background worker spawned (PID: 1424361)
+[2026-12-23T19:15:54.127Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] === Queue worker started === node=26.8.2 kind=cli source=cli pkgVer=0.99.11 cliVer=0.99.11 dist=/home/sprime01/.cache/nub/pm/store/@jolli.ai+cli@0.99.11_zod@4.4.3_-da09ec1fbb3fa1b7/node_modules/@jolli.ai/cli/dist
+[2026-12-23T19:15:54.136Z] INFO  [StorageFactory] [trace=76fe8c1b8fb160c61dcbdafbec080da1] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_wt/rt-35
+[2026-12-23T19:15:54.426Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Processing queue entry: type=commit hash=93c76124
+[2026-12-23T19:15:54.435Z] INFO  [GitOps] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Commit 93c76124: fix(cli): enrolling a repository again returns its enrollmen
+[2026-12-23T19:15:54.435Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Commit: 93c76124 - fix(cli): enrolling a repository again returns its enrollment (5ms)
+[2026-12-23T19:15:54.784Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] No active sessions found — will infer topics from diff if available
+[2026-12-23T19:15:54.799Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Git diff: 5 files changed, +309 -17 (14ms)
+[2026-12-23T19:15:54.816Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Prompt blocks: plans=0 notes=0 references=0 (+0 track-only archived, not prompted) (AI soft-excluded 0)
+[2026-12-23T19:15:54.817Z] INFO  [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Generating summary for commit 93c76124
+[2026-12-23T19:15:54.817Z] INFO  [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Context: transcript=0, files=5, lines=309+17
+[2026-12-23T19:15:54.817Z] INFO  [LlmClient] [trace=76fe8c1b8fb160c61dcbdafbec080da1] LLM call: action=summarize source=local-agent
+[2026-12-23T19:15:54.883Z] INFO  [ExecutableResolver] [trace=76fe8c1b8fb160c61dcbdafbec080da1] opencode discovery: 2 candidate(s)=[/home/sprime01/.opencode/bin/opencode, /home/sprime01/.local/share/mise/shims/opencode]; shims=[(none)]; knownPaths present=[(none)] (searched 80 PATH entries)
+[2026-12-23T19:15:55.978Z] INFO  [ExecutableResolver] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Resolved opencode executable: /home/sprime01/.opencode/bin/opencode (vv2.2.0)
+[2026-12-23T19:15:56.361Z] WARN  [LocalAgentRunner] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Local agent exited 1 but produced stdout; deferring to the parser. stderr tail: 
+ERROR
+  Unrecognized flag: --pure in command opencode run
+
+[2026-12-23T19:15:56.362Z] INFO  [LlmClient] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Local-agent completion: action=summarize tool=opencode model=claude-sonnet-4-6 cost=$0.0000 in=0 out=0 cached=0
+[2026-12-23T19:15:56.364Z] INFO  [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] No ===TOPIC=== sections in LLM response -- returning empty topics
+[2026-12-23T19:15:56.364Z] INFO  [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Summary parsed: 0 topic(s), response length: 1741 chars
+[2026-12-23T19:15:56.364Z] ERROR [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] === LLM raw response (format-incompliant) START ===
+[2026-12-23T19:15:56.364Z] ERROR [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] DESCRIPTION
+  Run OpenCode with a message
+
+USAGE
+  opencode run [flags] [<message...>]
+
+ARGUMENTS
+  message... string    Message to send (optional)
+
+FLAGS
+  --continue, -c          Continue the last session
+  --session, -s string    Session ID to continue, or to create if it does not exist
+  --fork                  Fork the session before continuing
+  --model, -m string      Model to use in the format provider/model#variant
+  --agent string          Agent to use
+  --format choice         Output format (choices: default, json)
+  --file, -f string       File to attach to the message
+  --title string          Session title
+  --thinking              Show thinking blocks
+  --auto                  Auto-approve permissions that are not explicitly denied
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|sh>                                    Print shell completion script (choices: bash, zsh, fish, sh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+  --print-logs                                                        Print logs to stderr (server logs require --standalone)
+  --standalone                                                        Run with a private server instead of the background service
+  --server string                                                     Connect to a server URL instead of the background service
+[2026-12-23T19:15:56.364Z] ERROR [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] === LLM raw response (format-incompliant) END ===
+[2026-12-23T19:15:56.364Z] WARN  [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] First response was format-incompliant (length=1741, first line did not match any top-level marker) -- retrying with strict format reminder
+[2026-12-23T19:15:56.365Z] INFO  [LlmClient] [trace=76fe8c1b8fb160c61dcbdafbec080da1] LLM call: action=summarize-strict source=local-agent
+[2026-12-23T19:15:56.489Z] WARN  [LocalAgentRunner] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Local agent exited 1 but produced stdout; deferring to the parser. stderr tail: 
+ERROR
+  Unrecognized flag: --pure in command opencode run
+
+[2026-12-23T19:15:56.489Z] INFO  [LlmClient] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Local-agent completion: action=summarize-strict tool=opencode model=claude-sonnet-4-6 cost=$0.0000 in=0 out=0 cached=0
+[2026-12-23T19:15:56.490Z] WARN  [Summarizer] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Strict-retry response was also format-incompliant -- accepting first-response result
+[2026-12-23T19:15:56.490Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] API summary generated (1.7s)
+[2026-12-23T19:15:56.490Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Plan registry scan: found 0 uncommitted slug(s) on fix/enroll-once-35: []
+[2026-12-23T19:15:56.490Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Plan association: detected 0 slug(s) from transcripts: []
+[2026-12-23T19:15:56.491Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Note registry scan: found 0 uncommitted note(s) on fix/enroll-once-35: []
+[2026-12-23T19:15:56.491Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Note association: detected 0 note(s): []
+[2026-12-23T19:15:56.491Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Reference association: detected 0 ref(s) for branch fix/enroll-once-35
+[2026-12-23T19:15:56.493Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Summary built for 93c76124: recap=no, topics=0, plans=absent, notes=absent, references=absent
+[2026-12-23T19:15:56.541Z] INFO  [MetadataManager] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Branch mapping created: fix/enroll-once-35 → fix-enroll-once-35
+[2026-12-23T19:15:56.585Z] INFO  [MetadataManager] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Manifest updated: fix-enroll-once-35/fixcli-enrolling-a-repository-again-returns-its-en-93c76124.md (commit)
+[2026-12-23T19:15:56.585Z] INFO  [FolderStorage] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Markdown generated: fix-enroll-once-35/fixcli-enrolling-a-repository-again-returns-its-en-93c76124.md
+[2026-12-23T19:15:56.586Z] INFO  [FolderStorage] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Wrote 3 files, deleted 0 (Add summary for 93c76124: fix(cli): enrolling a repository again returns its)
+[2026-12-23T19:15:56.586Z] INFO  [SummaryStore] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Summary stored successfully for commit 93c76124
+[2026-12-23T19:15:56.587Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Summary stored successfully for commit 93c76124 (94ms, 0 plans, 0 notes, 0 references)
+[2026-12-23T19:15:56.587Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] === Pipeline completed in 2.2s ===
+[2026-12-23T19:15:56.587Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] === Summary content (0 topics) ===
+[2026-12-23T19:15:56.590Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Processed 1 queue entries
+[2026-12-23T19:15:56.593Z] INFO  [SessionTracker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Enqueued queue operation: type=ingest tag=ingest file=1798053356592-00000001-9eeabd82-ingest.json
+[2026-12-23T19:15:56.595Z] INFO  [PushExecutor] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Post-queue push trigger: scheduling drain for 1 newly generated summar(ies)
+[2026-12-23T19:15:56.616Z] INFO  [GitOps] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Commit 93c76124: fix(cli): enrolling a repository again returns its enrollmen
+[2026-12-23T19:15:56.734Z] INFO  [StorageFactory] [trace=76fe8c1b8fb160c61dcbdafbec080da1] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_wt/rt-35
+[2026-12-23T19:15:56.771Z] ERROR [Backup] [trace=76fe8c1b8fb160c61dcbdafbec080da1] the default backup folder /home/sprime01/jolli_back is inside a git worktree (git clean -xdf would delete the snapshots) — set backupFolder to a path outside it
+[2026-12-23T19:15:56.785Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] === Queue worker finished ===
+[2026-12-23T19:15:56.790Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Processing queue entry: type=ingest triggeredBy=post-commit
+[2026-12-23T19:15:56.918Z] INFO  [LlmClient] [trace=76fe8c1b8fb160c61dcbdafbec080da1] LLM call: action=route source=local-agent
+[2026-12-23T19:15:57.074Z] WARN  [LocalAgentRunner] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Local agent exited 1 but produced stdout; deferring to the parser. stderr tail: 
+ERROR
+  Unrecognized flag: --pure in command opencode run
+
+[2026-12-23T19:15:57.074Z] INFO  [LlmClient] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Local-agent completion: action=route tool=opencode model=claude-sonnet-4-6 cost=$0.0000 in=0 out=0 cached=0
+[2026-12-23T19:15:57.075Z] ERROR [IngestPipeline] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Route failed (route output is not valid JSON) -- marking nothing, will retry
+[2026-12-23T19:15:57.075Z] ERROR [IngestPipeline] [trace=76fe8c1b8fb160c61dcbdafbec080da1] drainIngest stopping on batch error: ROUTE_FAILED
+[2026-12-23T19:15:57.077Z] INFO  [QueueWorker] [trace=76fe8c1b8fb160c61dcbdafbec080da1] Ingest drained: 1 batches, 0 sources, held=[] (post-commit)
+[2026-12-23T19:15:57.549Z] INFO  [PrePushHook] [trace=04d1e53a09904e9a4f56e4357eb8e836] pre-push hook: remote=origin budget=3000ms
+[2026-12-23T19:15:57.564Z] INFO  [PushPendingStore] [trace=04d1e53a09904e9a4f56e4357eb8e836] Enqueued 1 new push-pending entries (branch=fix/enroll-once-35)
+[2026-12-23T19:15:57.565Z] INFO  [PrePushHook] [trace=04d1e53a09904e9a4f56e4357eb8e836] pre-push: recorded 1 commit(s) across 1 pushed ref(s)
+[2026-12-23T19:15:57.569Z] INFO  [PrePushHook] [trace=04d1e53a09904e9a4f56e4357eb8e836] Recorded 1 commit(s) for later sync — not signed in to Jolli
+[2026-12-23T19:15:57.578Z] INFO  [StorageFactory] [trace=04d1e53a09904e9a4f56e4357eb8e836] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_wt/rt-35
+[2026-12-23T19:28:05.714Z] INFO  [PrepareMsgHook] === Prepare-commit-msg hook started (source: message) ===
+[2026-12-23T19:28:05.737Z] INFO  [PrepareMsgHook] === Prepare-commit-msg hook finished ===
+[2026-12-23T19:28:06.147Z] INFO  [PostCommitHook] [trace=b38f9c4d24702ef0a3fb663c63eab452] Detected operation: commit
+[2026-12-23T19:28:06.154Z] INFO  [PostCommitHook] [trace=b38f9c4d24702ef0a3fb663c63eab452] Enqueued: type=commit hash=7f96ab08
+[2026-12-23T19:28:06.155Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Launching background worker
+[2026-12-23T19:28:06.157Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Background worker spawned (PID: 1449431)
+[2026-12-23T19:28:06.286Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] === Queue worker started === node=26.8.2 kind=cli source=cli pkgVer=0.99.11 cliVer=0.99.11 dist=/home/sprime01/.cache/nub/pm/store/@jolli.ai+cli@0.99.11_zod@4.4.3_-da09ec1fbb3fa1b7/node_modules/@jolli.ai/cli/dist
+[2026-12-23T19:28:06.295Z] INFO  [StorageFactory] [trace=b38f9c4d24702ef0a3fb663c63eab452] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_wt/rt-35
+[2026-12-23T19:28:06.640Z] INFO  [CodexDiscovery] [trace=b38f9c4d24702ef0a3fb663c63eab452] Codex discovery pass: 3 session(s) scanned, 3 advanced
+[2026-12-23T19:28:06.641Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Processing queue entry: type=commit hash=7f96ab08
+[2026-12-23T19:28:06.649Z] INFO  [GitOps] [trace=b38f9c4d24702ef0a3fb663c63eab452] Commit 7f96ab08: fix(cli): only equal evidence is the same repository, and a 
+[2026-12-23T19:28:06.649Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Commit: 7f96ab08 - fix(cli): only equal evidence is the same repository, and a lost ledger is not an unfinished enroll (4ms)
+[2026-12-23T19:28:06.714Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Discovered 3 Codex session(s)
+[2026-12-23T19:28:06.956Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Git diff: 5 files changed, +100 -30 (22ms)
+[2026-12-23T19:28:06.975Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Prompt blocks: plans=0 notes=0 references=0 (+0 track-only archived, not prompted) (AI soft-excluded 0)
+[2026-12-23T19:28:06.976Z] INFO  [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] Generating summary for commit 7f96ab08
+[2026-12-23T19:28:06.976Z] INFO  [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] Context: transcript=0, files=5, lines=100+30
+[2026-12-23T19:28:06.976Z] INFO  [LlmClient] [trace=b38f9c4d24702ef0a3fb663c63eab452] LLM call: action=summarize source=local-agent
+[2026-12-23T19:28:07.035Z] INFO  [ExecutableResolver] [trace=b38f9c4d24702ef0a3fb663c63eab452] opencode discovery: 2 candidate(s)=[/home/sprime01/.opencode/bin/opencode, /home/sprime01/.local/share/mise/shims/opencode]; shims=[(none)]; knownPaths present=[(none)] (searched 80 PATH entries)
+[2026-12-23T19:28:07.621Z] INFO  [ExecutableResolver] [trace=b38f9c4d24702ef0a3fb663c63eab452] Resolved opencode executable: /home/sprime01/.opencode/bin/opencode (vv2.2.0)
+[2026-12-23T19:28:07.691Z] WARN  [LocalAgentRunner] [trace=b38f9c4d24702ef0a3fb663c63eab452] Local agent exited 1 but produced stdout; deferring to the parser. stderr tail: 
+ERROR
+  Unrecognized flag: --pure in command opencode run
+
+[2026-12-23T19:28:07.691Z] INFO  [LlmClient] [trace=b38f9c4d24702ef0a3fb663c63eab452] Local-agent completion: action=summarize tool=opencode model=claude-sonnet-4-6 cost=$0.0000 in=0 out=0 cached=0
+[2026-12-23T19:28:07.693Z] INFO  [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] No ===TOPIC=== sections in LLM response -- returning empty topics
+[2026-12-23T19:28:07.693Z] INFO  [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] Summary parsed: 0 topic(s), response length: 1741 chars
+[2026-12-23T19:28:07.693Z] ERROR [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] === LLM raw response (format-incompliant) START ===
+[2026-12-23T19:28:07.693Z] ERROR [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] DESCRIPTION
+  Run OpenCode with a message
+
+USAGE
+  opencode run [flags] [<message...>]
+
+ARGUMENTS
+  message... string    Message to send (optional)
+
+FLAGS
+  --continue, -c          Continue the last session
+  --session, -s string    Session ID to continue, or to create if it does not exist
+  --fork                  Fork the session before continuing
+  --model, -m string      Model to use in the format provider/model#variant
+  --agent string          Agent to use
+  --format choice         Output format (choices: default, json)
+  --file, -f string       File to attach to the message
+  --title string          Session title
+  --thinking              Show thinking blocks
+  --auto                  Auto-approve permissions that are not explicitly denied
+
+GLOBAL FLAGS
+  --help, -h                                                          Show help information
+  --version, -v                                                       Show version information
+  --wizard                                                            Start wizard mode for a command
+  --completions <bash|zsh|fish|sh>                                    Print shell completion script (choices: bash, zsh, fish, sh)
+  --log-level <all|trace|debug|info|warn|warning|error|fatal|none>    Sets the minimum log level (choices: all, trace, debug, info, warn, warning, error, fatal, none)
+  --print-logs                                                        Print logs to stderr (server logs require --standalone)
+  --standalone                                                        Run with a private server instead of the background service
+  --server string                                                     Connect to a server URL instead of the background service
+[2026-12-23T19:28:07.693Z] ERROR [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] === LLM raw response (format-incompliant) END ===
+[2026-12-23T19:28:07.693Z] WARN  [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] First response was format-incompliant (length=1741, first line did not match any top-level marker) -- retrying with strict format reminder
+[2026-12-23T19:28:07.693Z] INFO  [LlmClient] [trace=b38f9c4d24702ef0a3fb663c63eab452] LLM call: action=summarize-strict source=local-agent
+[2026-12-23T19:28:07.775Z] WARN  [LocalAgentRunner] [trace=b38f9c4d24702ef0a3fb663c63eab452] Local agent exited 1 but produced stdout; deferring to the parser. stderr tail: 
+ERROR
+  Unrecognized flag: --pure in command opencode run
+
+[2026-12-23T19:28:07.775Z] INFO  [LlmClient] [trace=b38f9c4d24702ef0a3fb663c63eab452] Local-agent completion: action=summarize-strict tool=opencode model=claude-sonnet-4-6 cost=$0.0000 in=0 out=0 cached=0
+[2026-12-23T19:28:07.775Z] WARN  [Summarizer] [trace=b38f9c4d24702ef0a3fb663c63eab452] Strict-retry response was also format-incompliant -- accepting first-response result
+[2026-12-23T19:28:07.775Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] API summary generated (800ms)
+[2026-12-23T19:28:07.775Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Plan registry scan: found 0 uncommitted slug(s) on fix/enroll-once-35: []
+[2026-12-23T19:28:07.776Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Plan association: detected 0 slug(s) from transcripts: []
+[2026-12-23T19:28:07.776Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Note registry scan: found 0 uncommitted note(s) on fix/enroll-once-35: []
+[2026-12-23T19:28:07.776Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Note association: detected 0 note(s): []
+[2026-12-23T19:28:07.776Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Reference association: detected 0 ref(s) for branch fix/enroll-once-35
+[2026-12-23T19:28:07.778Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Summary built for 7f96ab08: recap=no, topics=0, plans=absent, notes=absent, references=absent
+[2026-12-23T19:28:07.969Z] INFO  [MetadataManager] [trace=b38f9c4d24702ef0a3fb663c63eab452] Manifest updated: fix-enroll-once-35/fixcli-only-equal-evidence-is-the-same-repository-7f96ab08.md (commit)
+[2026-12-23T19:28:07.969Z] INFO  [FolderStorage] [trace=b38f9c4d24702ef0a3fb663c63eab452] Markdown generated: fix-enroll-once-35/fixcli-only-equal-evidence-is-the-same-repository-7f96ab08.md
+[2026-12-23T19:28:07.970Z] INFO  [FolderStorage] [trace=b38f9c4d24702ef0a3fb663c63eab452] Wrote 3 files, deleted 0 (Add summary for 7f96ab08: fix(cli): only equal evidence is the same reposito)
+[2026-12-23T19:28:07.970Z] INFO  [SummaryStore] [trace=b38f9c4d24702ef0a3fb663c63eab452] Summary stored successfully for commit 7f96ab08
+[2026-12-23T19:28:07.985Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Summary stored successfully for commit 7f96ab08 (207ms, 0 plans, 0 notes, 0 references)
+[2026-12-23T19:28:07.985Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] === Pipeline completed in 1.3s ===
+[2026-12-23T19:28:07.985Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] === Summary content (0 topics) ===
+[2026-12-23T19:28:07.990Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Processed 1 queue entries
+[2026-12-23T19:28:07.994Z] INFO  [SessionTracker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Enqueued queue operation: type=ingest tag=ingest file=1798054087992-00000001-df6e7513-ingest.json
+[2026-12-23T19:28:07.995Z] INFO  [PushExecutor] [trace=b38f9c4d24702ef0a3fb663c63eab452] Post-queue push trigger: scheduling drain for 1 newly generated summar(ies)
+[2026-12-23T19:28:08.002Z] INFO  [PushExecutor] [trace=b38f9c4d24702ef0a3fb663c63eab452] processPushPending(post-queue): 1 pending entr(ies) (filtered to 1 hash(es))
+[2026-12-23T19:28:08.020Z] INFO  [PushExecutor] [trace=b38f9c4d24702ef0a3fb663c63eab452] processPushPending(post-queue): not signed in — keeping 1 entries for later
+[2026-12-23T19:28:08.036Z] INFO  [GitOps] [trace=b38f9c4d24702ef0a3fb663c63eab452] Commit 7f96ab08: fix(cli): only equal evidence is the same repository, and a 
+[2026-12-23T19:28:08.130Z] INFO  [StorageFactory] [trace=b38f9c4d24702ef0a3fb663c63eab452] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_wt/rt-35
+[2026-12-23T19:28:08.156Z] ERROR [Backup] [trace=b38f9c4d24702ef0a3fb663c63eab452] the default backup folder /home/sprime01/jolli_back is inside a git worktree (git clean -xdf would delete the snapshots) — set backupFolder to a path outside it
+[2026-12-23T19:28:08.165Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] === Queue worker finished ===
+[2026-12-23T19:28:08.168Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Processing queue entry: type=ingest triggeredBy=post-commit
+[2026-12-23T19:28:08.276Z] INFO  [LlmClient] [trace=b38f9c4d24702ef0a3fb663c63eab452] LLM call: action=route source=local-agent
+[2026-12-23T19:28:08.369Z] WARN  [LocalAgentRunner] [trace=b38f9c4d24702ef0a3fb663c63eab452] Local agent exited 1 but produced stdout; deferring to the parser. stderr tail: 
+ERROR
+  Unrecognized flag: --pure in command opencode run
+
+[2026-12-23T19:28:08.369Z] INFO  [LlmClient] [trace=b38f9c4d24702ef0a3fb663c63eab452] Local-agent completion: action=route tool=opencode model=claude-sonnet-4-6 cost=$0.0000 in=0 out=0 cached=0
+[2026-12-23T19:28:08.370Z] ERROR [IngestPipeline] [trace=b38f9c4d24702ef0a3fb663c63eab452] Route failed (route output is not valid JSON) -- marking nothing, will retry
+[2026-12-23T19:28:08.370Z] ERROR [IngestPipeline] [trace=b38f9c4d24702ef0a3fb663c63eab452] drainIngest stopping on batch error: ROUTE_FAILED
+[2026-12-23T19:28:08.372Z] INFO  [QueueWorker] [trace=b38f9c4d24702ef0a3fb663c63eab452] Ingest drained: 1 batches, 0 sources, held=[] (post-commit)
+[2026-12-23T19:28:09.014Z] INFO  [PrePushHook] [trace=4e54b0e268b647062b7eed9f762c3aac] pre-push hook: remote=origin budget=3000ms
+[2026-12-23T19:28:09.029Z] INFO  [PushPendingStore] [trace=4e54b0e268b647062b7eed9f762c3aac] Enqueued 1 new push-pending entries (branch=fix/enroll-once-35)
+[2026-12-23T19:28:09.030Z] INFO  [PrePushHook] [trace=4e54b0e268b647062b7eed9f762c3aac] pre-push: recorded 1 commit(s) across 1 pushed ref(s)
+[2026-12-23T19:28:09.033Z] INFO  [PrePushHook] [trace=4e54b0e268b647062b7eed9f762c3aac] Recorded 1 commit(s) for later sync — not signed in to Jolli
+[2026-12-23T19:28:09.043Z] INFO  [StorageFactory] [trace=4e54b0e268b647062b7eed9f762c3aac] StorageFactory.create: route=cutover, projectPath=/home/sprime01/projects/_wt/rt-35

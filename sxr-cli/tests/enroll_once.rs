@@ -51,6 +51,12 @@ fn read(output: &Output) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn refusal(output: &Output) -> String {
+    assert!(!output.status.success());
+    let said = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    said(&output.stderr) + &said(&output.stdout)
+}
+
 fn git(repo: &Path, args: &[&str]) {
     let identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
     let done = Command::new("git")
@@ -87,6 +93,9 @@ fn enrolling_again_returns_the_same_enrollment_and_record() {
     git(&repo, &["commit", "-q", "--allow-empty", "-m", "more"]);
     assert_eq!(home.enrolled(&repo), first);
     assert_eq!(home.count(), 1);
+    let id = first["repo_id"].as_str().unwrap();
+    let mut report = home.command(&["ledger", "verify", "--repo", id, "--json"]);
+    assert_eq!(read(&report.output().unwrap())["verified_count"], 1);
 
     let empty = Home::new();
     let bare = empty.path("repo");
@@ -135,13 +144,7 @@ fn another_repository_at_the_path_gets_its_own_and_a_doubtful_one_is_refused() {
             "https://example.invalid/b.git",
         ],
     );
-    let refused = fork.enroll(&repo);
-    assert!(!refused.status.success());
-    let said = format!(
-        "{}{}",
-        String::from_utf8_lossy(&refused.stderr),
-        String::from_utf8_lossy(&refused.stdout)
-    );
+    let said = refusal(&fork.enroll(&repo));
     assert!(said.contains(&id), "{said}");
     assert_eq!(fork.count(), 1);
 }
@@ -198,8 +201,8 @@ fn an_enroll_that_stopped_before_its_record_is_completed_and_duplicates_are_name
     std::fs::create_dir_all(&copy).unwrap();
     let text = std::fs::read_to_string(&file).unwrap().replace(id, other);
     std::fs::write(copy.join("registry.json"), text).unwrap();
-    let refused = home.enroll(&repo);
-    assert!(!refused.status.success());
+    let said = refusal(&home.enroll(&repo));
+    assert!(said.contains(id) && said.contains(other), "{said}");
     assert_eq!(home.count(), 2);
 
     // One that cannot be read may be the one at this path.
