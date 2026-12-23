@@ -43,13 +43,26 @@ pub fn repo_enroll(ctx: &Ctx, path: &str) -> Result<Value> {
                 created_at: sxr_core::timefmt::to_rfc3339_micros_z(crate::determinism::now_utc()),
                 identity_evidence,
             };
+            // Marked until its record is in the ledger: only such a one may be completed later.
             ctx.ensure_repo_dir(&new.repo_id)?;
+            std::fs::write(state::enrolling_path(ctx, &new.repo_id), b"")
+                .context("mark enrollment as begun")?;
             state::write_enrollment(ctx, &new)?;
             new
         }
     };
     let repo_id = enrollment.repo_id.clone();
 
+    let begun = state::enrolling_path(ctx, &repo_id);
+    let lost = || {
+        anyhow!(
+            "{} is enrolled as {repo_id}, but its ledger does not have that enrollment: the ledger was lost or replaced. Restore it from a backup",
+            fs_path.display()
+        )
+    };
+    if !begun.exists() && !ctx.repo_dir(&repo_id).join("ledger.db").is_file() {
+        return Err(lost());
+    }
     let mut repo = open_repo_ledger(ctx, &repo_id)?;
     // An enroll that stopped before its record is completed here; one that has it is left as it is.
     let recorded = repo
@@ -59,8 +72,15 @@ pub fn repo_enroll(ctx: &Ctx, path: &str) -> Result<Value> {
         .into_iter()
         .find(|row| row.record_kind == RecordKind::RepoEnrolled.as_str());
     if let Some(row) = recorded {
+        if !row.payload.contains(&enrollment.checkout_id) {
+            return Err(lost());
+        }
+        let _ = std::fs::remove_file(&begun);
         let pos = sxr_core::LedgerPosition::new(row.ledger_id.clone(), row.append_ordinal);
         return enrolled_output(&enrollment, &pos);
+    }
+    if !begun.exists() {
+        return Err(lost());
     }
     let sections = json!({
         "states": [{"state_id": "state:enroll", "state_type": "repository", "scope": format!("repo:{repo_id}")}],
@@ -83,6 +103,7 @@ pub fn repo_enroll(ctx: &Ctx, path: &str) -> Result<Value> {
         subject_refs,
         None,
     )?;
+    let _ = std::fs::remove_file(&begun);
     enrolled_output(&enrollment, &pos)
 }
 
@@ -94,7 +115,7 @@ fn enrolled_at(
 ) -> Result<Option<Enrollment>> {
     use sxr_git::matcher::{SamePlace, at_same_place};
     let (mut same, mut unclear) = (Vec::new(), Vec::new());
-    for enrollment in state::list_enrollments(ctx)? {
+    for enrollment in state::read_all_enrollments(ctx)? {
         if enrollment.filesystem_path != path {
             continue;
         }
@@ -108,14 +129,15 @@ fn enrolled_at(
         let ids: Vec<&str> = list.iter().map(|e| e.repo_id.as_str()).collect();
         ids.join(", ")
     };
-    if same.len() > 1 {
+    if same.len() + unclear.len() > 1 {
+        same.append(&mut unclear);
         bail!(
             "{} has several enrollments ({}): use the one whose ledger you mean",
             path.display(),
             ids(&same)
         );
     }
-    if same.is_empty() && !unclear.is_empty() {
+    if !unclear.is_empty() {
         bail!(
             "cannot tell whether {} is the repository enrolled there as {}: its history or remote changed. If it is, use that repo id",
             path.display(),

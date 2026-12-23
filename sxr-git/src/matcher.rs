@@ -16,24 +16,26 @@ pub enum SamePlace {
 
 /// Compare the repository found at a path with one enrolled at that same path.
 /// The path alone proves nothing: another repository may have taken its place.
+/// Only equal evidence is the same repository. Shared evidence is not enough: two
+/// forks share their first commit and an upstream remote (AC-IDENTITY-003), and an
+/// orphan branch of the same checkout shares its remotes.
 pub fn at_same_place(enrolled: &IdentityEvidence, observed: &IdentityEvidence) -> SamePlace {
     let shares = |a: &[String], b: &[String]| a.iter().any(|x| b.contains(x));
+    let set = |list: &[String]| {
+        list.iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
     let (before, now) = (&enrolled.root_commits, &observed.root_commits);
-    let same_remotes = shares(&enrolled.remotes, &observed.remotes);
-    let other_remotes =
-        !enrolled.remotes.is_empty() && !observed.remotes.is_empty() && !same_remotes;
-    if !before.is_empty() && !now.is_empty() {
-        return match (shares(before, now), other_remotes) {
-            (false, _) => SamePlace::Different,
-            // A fork has the same first commit and another remote (AC-IDENTITY-003).
-            (true, true) => SamePlace::Unclear,
-            (true, false) => SamePlace::Same,
-        };
-    }
-    // Without commits on one side only equal evidence, or a shared remote, says it is the same.
-    let equal = before == now && enrolled.remotes == observed.remotes;
-    if equal || same_remotes {
+    let same_history = shares(before, now) || (before.is_empty() && now.is_empty());
+    if same_history && set(&enrolled.remotes) == set(&observed.remotes) {
         SamePlace::Same
+    } else if !before.is_empty()
+        && !now.is_empty()
+        && !same_history
+        && !shares(&enrolled.remotes, &observed.remotes)
+    {
+        SamePlace::Different
     } else {
         SamePlace::Unclear
     }

@@ -106,9 +106,18 @@ fn another_repository_at_the_path_gets_its_own_and_a_doubtful_one_is_refused() {
     assert_ne!(first, second);
     assert_eq!(home.enrolled(&repo)["repo_id"], second);
 
-    // The same first commit under another remote: this repository, or a fork that took its place?
+    // The same first commit and upstream under another origin: this repository, or a fork that took its place?
     let fork = Home::new();
     let repo = fork.repo("one");
+    git(
+        &repo,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://example.invalid/up.git",
+        ],
+    );
     git(
         &repo,
         &["remote", "add", "origin", "https://example.invalid/a.git"],
@@ -165,17 +174,20 @@ fn an_enroll_that_stopped_before_its_record_is_completed_and_duplicates_are_name
     let first = home.enrolled(&repo);
     let id = first["repo_id"].as_str().unwrap();
     let file = registry(&home, id);
-    for entry in std::fs::read_dir(file.parent().unwrap()).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("ledger.db")
-        {
-            std::fs::remove_file(path).unwrap();
+    let lose_ledger = || {
+        for entry in std::fs::read_dir(file.parent().unwrap()).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if name.starts_with("ledger.db") {
+                std::fs::remove_file(path).unwrap();
+            }
         }
-    }
+    };
+    // A ledger that was there and is gone is not an enroll that stopped: nothing may stand in for it.
+    lose_ledger();
+    assert!(!home.enroll(&repo).status.success());
+    assert!(!file.with_file_name("ledger.db").exists());
+    std::fs::write(file.with_file_name("enrolling"), b"").unwrap();
     let completed = home.enrolled(&repo);
     assert_eq!(completed["repo_id"], first["repo_id"]);
     assert_eq!(completed["ledger_position"], first["ledger_position"]);
@@ -189,4 +201,8 @@ fn an_enroll_that_stopped_before_its_record_is_completed_and_duplicates_are_name
     let refused = home.enroll(&repo);
     assert!(!refused.status.success());
     assert_eq!(home.count(), 2);
+
+    // One that cannot be read may be the one at this path.
+    std::fs::write(copy.join("registry.json"), "{").unwrap();
+    assert!(!home.enroll(&repo).status.success());
 }

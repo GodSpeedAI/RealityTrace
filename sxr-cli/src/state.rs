@@ -127,7 +127,37 @@ pub fn read_enrollment(ctx: &Ctx, repo_id: &str) -> Result<Enrollment> {
 pub fn write_enrollment(ctx: &Ctx, e: &Enrollment) -> Result<()> {
     let p = registry_path(ctx, &e.repo_id);
     let raw = serde_json::to_vec_pretty(e).context("serialize enrollment")?;
-    std::fs::write(&p, raw).context("write enrollment")
+    // Whole or not at all: half a registry would hide the enrollment.
+    let staged = p.with_extension("json.tmp");
+    std::fs::write(&staged, raw).context("write enrollment")?;
+    std::fs::rename(&staged, &p).context("write enrollment")
+}
+
+/// Stands beside a registry whose enrollment is not in its ledger yet.
+pub fn enrolling_path(ctx: &Ctx, repo_id: &str) -> PathBuf {
+    ctx.repo_dir(repo_id).join("enrolling")
+}
+
+/// Every enrollment, or an error for one that cannot be read. For decisions that a skipped one would make wrong.
+pub fn read_all_enrollments(ctx: &Ctx) -> Result<Vec<Enrollment>> {
+    let repos = ctx.data_root.join("repos");
+    let mut out = Vec::new();
+    if !repos.is_dir() {
+        return Ok(out);
+    }
+    for entry in std::fs::read_dir(&repos).context("read repos dir")? {
+        let file = entry?.path().join("registry.json");
+        if !file.try_exists()? {
+            continue;
+        }
+        let raw = std::fs::read(&file).with_context(|| format!("read {}", file.display()))?;
+        out.push(
+            serde_json::from_slice(&raw)
+                .with_context(|| format!("{} is damaged", file.display()))?,
+        );
+    }
+    out.sort_by(|a: &Enrollment, b| a.repo_id.cmp(&b.repo_id));
+    Ok(out)
 }
 
 /// List enrolled repos (those with a registry.json).
