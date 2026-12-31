@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use sha2::Digest;
 use std::path::PathBuf;
 use sxr_core::record_kinds::RecordKind;
+use sxr_core::threshold::EvidenceDirection;
+use sxr_core::types::SettlementStatus;
 
 use crate::agent_event::{self, IngestFormat};
 use crate::ledger_io::{self, append_record, ledger_position_json, open_repo_ledger};
@@ -633,6 +635,7 @@ pub fn threshold_declare(ctx: &Ctx, repo_id: &str, question_id: &str, file: &str
     let e = state::require_enrollment(ctx, repo_id)?;
     let raw = std::fs::read_to_string(file).with_context(|| format!("read {file}"))?;
     let spec: Value = serde_json::from_str(&raw).with_context(|| format!("parse {file}"))?;
+    sxr_core::threshold::ThresholdKind::from_declaration(&spec).map_err(|e| anyhow!("{e}"))?;
     let threshold_id = spec
         .get("threshold_id")
         .and_then(Value::as_str)
@@ -1783,13 +1786,20 @@ pub fn settlement_register(
         }
     }
 
-    // Slice 2 (AC-VERIFY-001): settlement is RED (unsettled/failed) when the
-    // run's evidence contradicts the claimed obligation, GREEN (settled) when
-    // it supports. Qualifying evidence is that which supports; contradicting
-    // evidence is surfaced as an unresolved contradiction, never as settled.
-    let evidence_directions = evidence_directions(ctx, &meta.repo_id, run_id)?;
-    let supports = evidence_directions.iter().any(|d| d == "supports");
-    let contradicts = evidence_directions.iter().any(|d| d == "contradicts");
+    // AC-VERIFY-001: the declared threshold decides. Every contradiction is
+    // listed, and a run holding one is never `settled`. A retry is a new run.
+    let kind = declared_threshold_kind(ctx, &meta.repo_id, threshold_id)?;
+    let directions: Vec<EvidenceDirection> = evidence_directions(ctx, &meta.repo_id, run_id)?
+        .iter()
+        .map(|d| match d.as_str() {
+            "supports" => EvidenceDirection::Supports,
+            "contradicts" => EvidenceDirection::Contradicts,
+            _ => EvidenceDirection::Unknown,
+        })
+        .collect();
+    let supports = directions.contains(&EvidenceDirection::Supports);
+    let contradicts = directions.contains(&EvidenceDirection::Contradicts);
+    let status = sxr_core::threshold::evaluate(kind, &directions);
 
     // §14.4/AC-SETTLEMENT-002: if snapshot is validation-failed or semantics are v1-legacy,
     // positive settlement is rejected.
@@ -1798,32 +1808,27 @@ pub fn settlement_register(
         && supports
         && !question_is_invalidity(question_id)
     {
-        sxr_core::threshold::authorize_settlement(
-            model_status,
-            semantics_version,
-            &sxr_core::threshold::ThresholdKind::AllEvidenceSupports,
-            sxr_core::types::SettlementStatus::Settled,
-        )
-        .map_err(|e| anyhow!("{e}"))?;
+        sxr_core::threshold::authorize_settlement(model_status, semantics_version, &kind, status)
+            .map_err(|e| anyhow!("{e}"))?;
     }
 
-    let settlement_status = if supports { "settled" } else { "unsettled" };
     let settlement_status = if debt.is_some() {
-        if !supports {
+        if status != SettlementStatus::Settled {
             bail!(
-                "AC-SETTLEMENT-003: debt requires a supporting settlement; evidence does not support"
+                "AC-SETTLEMENT-003: debt requires a settled outcome; this run is {}",
+                status.as_str()
             );
         }
         "settled_with_debt"
     } else {
-        settlement_status
+        status.as_str()
     };
     let missing_evidence: Vec<String> = if supports {
         vec![]
     } else {
         vec!["no qualifying supporting evidence".to_string()]
     };
-    let unresolved_contradictions: Vec<String> = if contradicts && !supports {
+    let unresolved_contradictions: Vec<String> = if contradicts {
         vec!["evidence contradicts the claimed obligation".to_string()]
     } else {
         vec![]
@@ -1992,6 +1997,24 @@ fn threshold_position(
         })
         .map(|r| sxr_core::LedgerPosition::new(r.ledger_id.clone(), r.append_ordinal))
         .ok_or_else(|| anyhow!("threshold {} not found", threshold_id))
+}
+
+fn declared_threshold_kind(
+    ctx: &Ctx,
+    repo_id: &str,
+    threshold_id: &str,
+) -> Result<sxr_core::threshold::ThresholdKind> {
+    let subject = format!("threshold:{threshold_id}");
+    let rows = ledger_io::read_all(ctx, repo_id)?;
+    let row = rows
+        .iter()
+        .find(|r| r.record_kind == "threshold.declared" && r.subject_refs.contains(&subject))
+        .ok_or_else(|| anyhow!("threshold {threshold_id} not found"))?;
+    let payload: Value = serde_json::from_str(&row.payload).context("parse threshold payload")?;
+    let spec = payload
+        .pointer("/representations/0/inline_content")
+        .ok_or_else(|| anyhow!("threshold {threshold_id} carries no declaration"))?;
+    sxr_core::threshold::ThresholdKind::from_declaration(spec).map_err(|e| anyhow!("{e}"))
 }
 
 fn snapshot_model_status(

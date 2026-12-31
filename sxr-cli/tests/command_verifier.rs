@@ -392,3 +392,102 @@ fn command_plans_are_validated() {
         );
     }
 }
+
+/// One run: plan `argv`, verify it `times` over, derive evidence from each observation, settle.
+fn settle_after(h: &Home, argv: &str, times: usize) -> Value {
+    let run = h.begin();
+    h.ok(&[
+        "plan",
+        "create",
+        "--run",
+        &run,
+        "--verifier",
+        "command",
+        "--target",
+        "concept:greet",
+        "--argv-json",
+        argv,
+        "--json",
+    ]);
+    for _ in 0..times {
+        let out = h.ok(&["verify", "run", "--run", &run, "--json"]);
+        let obs = out["observations"][0]["observation_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        h.ok(&[
+            "evidence",
+            "create",
+            "--run",
+            &run,
+            "--observation",
+            &obs,
+            "--derive",
+            "--json",
+        ]);
+    }
+    h.ok(&[
+        "settlement",
+        "register",
+        "--run",
+        &run,
+        "--question",
+        "q1",
+        "--threshold",
+        "t1",
+        "--transformation",
+        "x",
+        "--json",
+    ])
+}
+
+/// A check that passes and then fails in the same run must not settle, and the failure is listed.
+#[test]
+fn a_run_holding_a_contradiction_never_settles() {
+    let h = Home::new();
+    let marker = h.data.join("once");
+    let argv = serde_json::json!(["mkdir", marker]).to_string();
+    let mixed = settle_after(&h, &argv, 2);
+    assert_eq!(mixed["settlement_status"], "partially_settled");
+    assert_eq!(
+        mixed["unresolved_contradictions"].as_array().unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn passing_and_failing_runs_keep_their_outcomes() {
+    let h = Home::new();
+    let pass = settle_after(&h, r#"["true"]"#, 1);
+    assert_eq!(pass["settlement_status"], "settled");
+    let fail = settle_after(&h, r#"["false"]"#, 1);
+    assert_eq!(fail["settlement_status"], "unsettled");
+    assert_eq!(
+        fail["unresolved_contradictions"].as_array().unwrap().len(),
+        1
+    );
+}
+
+#[test]
+fn an_unknown_threshold_kind_is_refused_at_declaration() {
+    let h = Home::new();
+    let file = h.data.join("bad.json");
+    std::fs::write(
+        &file,
+        r#"{"threshold_id":"t2","kind":"AnyEvidenceSupports"}"#,
+    )
+    .unwrap();
+    let out = h.cmd(&[
+        "threshold",
+        "declare",
+        "--repo",
+        &h.repo_id,
+        "--question",
+        "q1",
+        "--file",
+        file.to_str().unwrap(),
+        "--json",
+    ]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unknown threshold kind"));
+}
