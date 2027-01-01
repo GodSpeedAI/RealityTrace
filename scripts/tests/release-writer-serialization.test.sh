@@ -84,7 +84,7 @@ def value(scalar, values):
 
 TAG = "realitytrace-v9.9.9"
 OTHER_TAG = "realitytrace-v10.0.0"
-PLANNER = "needs.release-please.outputs."
+PLANNER = "needs.release.outputs."
 
 def run(created, tag, ref_name, ref):
     """The context of one run: what the release planner answered, and the ref the run started from."""
