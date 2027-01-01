@@ -68,7 +68,7 @@ jobs:
       commit: ${{ steps.verified.outputs.commit }}
     steps:
       - id: verified
-        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@91f4ffcaab31e930eb8075a790eeb43059502fdf
+        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
         with:
           ref: ${{ github.sha }}
           # A run asked to publish or attach names its own commit. Every other one looks for a release that has no tag yet.
@@ -100,7 +100,7 @@ jobs:
     steps:
       # Asked again at the last moment: a job that is run again keeps the old answer of the job before it.
       - name: It is still this commit that waits for its tag
-        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@91f4ffcaab31e930eb8075a790eeb43059502fdf
+        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
         with:
           pending-release: "true"
           expect: ${{ needs.evidence.outputs.commit }}

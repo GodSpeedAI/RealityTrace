@@ -24,7 +24,7 @@ jobs:
         with:
           fetch-depth: 2
 
-      - uses: GodSpeedAI/SEA-Forge/.github/actions/release-guard@91f4ffcaab31e930eb8075a790eeb43059502fdf
+      - uses: GodSpeedAI/SEA-Forge/.github/actions/release-guard@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
 
       - name: Detect docs-only change
         id: docs
