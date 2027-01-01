@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-core-v0.7.3...sxr-core-v0.8.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **settlement:** mixed evidence is partially_settled, debt requires a settled outcome, and unknown threshold kinds are refused.
+
+### Bug Fixes
+
+* **settlement:** apply the declared threshold and never settle over a contradiction ([#40](https://github.com/GodSpeedAI/RealityTrace/issues/40)) ([4209c9d](https://github.com/GodSpeedAI/RealityTrace/commit/4209c9d4a81a97a812d9eaec98f33ce2b6edef23))
+
 ## [0.7.3](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-core-v0.7.2...sxr-core-v0.7.3) (2026-12-23)
 
 ## [0.7.2](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-core-v0.7.1...sxr-core-v0.7.2) (2026-12-22)

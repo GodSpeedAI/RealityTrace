@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.8.1](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-verify-v0.8.0...sxr-verify-v0.8.1) (2027-01-01)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.3 to 0.8.0
+
 ## [0.8.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-verify-v0.7.0...sxr-verify-v0.8.0) (2026-12-23)
 
 

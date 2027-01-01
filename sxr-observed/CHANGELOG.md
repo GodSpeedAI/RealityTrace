@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-observed-v0.7.0...sxr-observed-v0.8.0) (2027-01-01)
+
+
+### Features
+
+* **observed:** keep the measured file's content digest ([#42](https://github.com/GodSpeedAI/RealityTrace/issues/42)) ([58cad3f](https://github.com/GodSpeedAI/RealityTrace/commit/58cad3f1f08cbb15839b816eec5435eba9baff8c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.3 to 0.8.0
+  * dev-dependencies
+    * sxr-ledger bumped from 0.7.1 to 0.7.2
+
 ## [0.7.0](https://github.com/GodSpeedAI/RealityTrace/compare/sxr-observed-v0.6.0...sxr-observed-v0.7.0) (2026-12-23)
 
 

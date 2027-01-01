@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.7.0](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.6.4...realitytrace-v0.7.0) (2027-01-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **settlement:** mixed evidence is partially_settled, debt requires a settled outcome, and unknown threshold kinds are refused.
+
+### Bug Fixes
+
+* **settlement:** apply the declared threshold and never settle over a contradiction ([#40](https://github.com/GodSpeedAI/RealityTrace/issues/40)) ([4209c9d](https://github.com/GodSpeedAI/RealityTrace/commit/4209c9d4a81a97a812d9eaec98f33ce2b6edef23))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * sxr-core bumped from 0.7.3 to 0.8.0
+    * sxr-ledger bumped from 0.7.1 to 0.7.2
+    * sxr-git bumped from 0.5.2 to 0.5.3
+    * sxr-df bumped from 0.3.6 to 0.3.7
+    * sxr-verify bumped from 0.8.0 to 0.8.1
+    * sxr-observed bumped from 0.7.0 to 0.8.0
+
 ## [0.6.4](https://github.com/GodSpeedAI/RealityTrace/compare/realitytrace-v0.6.3...realitytrace-v0.6.4) (2026-12-23)
 
 
