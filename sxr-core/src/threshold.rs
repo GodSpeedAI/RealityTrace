@@ -87,7 +87,7 @@ pub fn evaluate(kind: ThresholdKind, directions: &[EvidenceDirection]) -> Settle
     match kind {
         ThresholdKind::AnyEvidenceContradicts if contradicted => SettlementStatus::Failed,
         _ if contradicted => short_of_settled,
-        ThresholdKind::RequiresEvidence if !directions.is_empty() => SettlementStatus::Settled,
+        ThresholdKind::RequiresEvidence if supported => SettlementStatus::Settled,
         _ if all_support => SettlementStatus::Settled,
         _ => short_of_settled,
     }

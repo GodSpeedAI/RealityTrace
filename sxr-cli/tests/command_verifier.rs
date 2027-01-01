@@ -491,3 +491,56 @@ fn an_unknown_threshold_kind_is_refused_at_declaration() {
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("unknown threshold kind"));
 }
+
+fn declare(h: &Home, body: &str) -> std::process::Output {
+    let file = h.data.join("t-extra.json");
+    std::fs::write(&file, body).unwrap();
+    h.cmd(&[
+        "threshold",
+        "declare",
+        "--repo",
+        &h.repo_id,
+        "--question",
+        "q1",
+        "--file",
+        file.to_str().unwrap(),
+        "--json",
+    ])
+}
+
+#[test]
+fn a_run_cannot_be_settled_against_another_threshold() {
+    let h = Home::new();
+    let run = h.begin();
+    assert!(
+        declare(&h, r#"{"threshold_id":"loose","kind":"RequiresEvidence"}"#)
+            .status
+            .success()
+    );
+    let out = h.cmd(&[
+        "settlement",
+        "register",
+        "--run",
+        &run,
+        "--question",
+        "q1",
+        "--threshold",
+        "loose",
+        "--transformation",
+        "x",
+        "--json",
+    ]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("AC-SETTLEMENT-004"));
+}
+
+#[test]
+fn a_threshold_cannot_be_redeclared_with_another_kind() {
+    let h = Home::new();
+    assert!(declare(&h, r#"{"threshold_id":"t1"}"#).status.success());
+    assert!(
+        !declare(&h, r#"{"threshold_id":"t1","kind":"RequiresEvidence"}"#)
+            .status
+            .success()
+    );
+}

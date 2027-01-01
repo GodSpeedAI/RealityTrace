@@ -196,3 +196,18 @@ fn every_kind_conformance_error_names_the_kind() {
     .unwrap_err();
     assert!(format!("{err}").contains("repo.enrolled"));
 }
+
+#[test]
+fn unknown_evidence_alone_never_settles() {
+    for kind in [
+        ThresholdKind::AllEvidenceSupports,
+        ThresholdKind::AnyEvidenceContradicts,
+        ThresholdKind::RequiresEvidence,
+    ] {
+        assert_eq!(
+            evaluate(kind, &[EvidenceDirection::Unknown]),
+            SettlementStatus::Unsettled,
+            "{kind:?}"
+        );
+    }
+}

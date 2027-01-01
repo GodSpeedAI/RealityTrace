@@ -635,12 +635,17 @@ pub fn threshold_declare(ctx: &Ctx, repo_id: &str, question_id: &str, file: &str
     let e = state::require_enrollment(ctx, repo_id)?;
     let raw = std::fs::read_to_string(file).with_context(|| format!("read {file}"))?;
     let spec: Value = serde_json::from_str(&raw).with_context(|| format!("parse {file}"))?;
-    sxr_core::threshold::ThresholdKind::from_declaration(&spec).map_err(|e| anyhow!("{e}"))?;
+    let kind =
+        sxr_core::threshold::ThresholdKind::from_declaration(&spec).map_err(|e| anyhow!("{e}"))?;
     let threshold_id = spec
         .get("threshold_id")
         .and_then(Value::as_str)
         .map(str::to_string)
         .unwrap_or_else(ulid);
+    if declared_threshold_kind(ctx, repo_id, question_id, &threshold_id)?.is_some_and(|k| k != kind)
+    {
+        bail!("threshold {threshold_id} is already declared for this question with another kind");
+    }
     let sections = json!({
         "states": [{ "state_id": threshold_id, "state_type": "settlement_threshold", "scope": format!("question:{question_id}") }],
         "representations": [{
@@ -1767,6 +1772,14 @@ pub fn settlement_register(
     let e = state::require_enrollment(ctx, &meta.repo_id)?;
     // F-19b: the referenced run, question, and threshold must be committed.
     crate::durability::ensure_committed(ctx, &meta.repo_id, &[run_id, question_id, threshold_id])?;
+    // The run was begun against one question and threshold; no other may judge it.
+    if meta.question_id != question_id || meta.threshold_id != threshold_id {
+        bail!(
+            "AC-SETTLEMENT-004: run {run_id} was begun with question {} and threshold {}, not {question_id} and {threshold_id}",
+            meta.question_id,
+            meta.threshold_id
+        );
+    }
     // R-S1: threshold must be comparable to and strictly earlier than every
     // evidence position.
     let evidence_positions = evidence_positions(ctx, &meta.repo_id, run_id)?;
@@ -1788,7 +1801,9 @@ pub fn settlement_register(
 
     // AC-VERIFY-001: the declared threshold decides. Every contradiction is
     // listed, and a run holding one is never `settled`. A retry is a new run.
-    let kind = declared_threshold_kind(ctx, &meta.repo_id, threshold_id)?;
+    let kind = declared_threshold_kind(ctx, &meta.repo_id, question_id, threshold_id)?.ok_or_else(
+        || anyhow!("threshold {threshold_id} not declared for question {question_id}"),
+    )?;
     let directions: Vec<EvidenceDirection> = evidence_directions(ctx, &meta.repo_id, run_id)?
         .iter()
         .map(|d| match d.as_str() {
@@ -1805,7 +1820,10 @@ pub fn settlement_register(
     // positive settlement is rejected.
     let snapshot_info = snapshot_model_status(ctx, &meta.repo_id, &meta.snapshot_id)?;
     if let Some((model_status, semantics_version)) = &snapshot_info
-        && supports
+        && matches!(
+            status,
+            SettlementStatus::Settled | SettlementStatus::PartiallySettled
+        )
         && !question_is_invalidity(question_id)
     {
         sxr_core::threshold::authorize_settlement(model_status, semantics_version, &kind, status)
@@ -1999,22 +2017,35 @@ fn threshold_position(
         .ok_or_else(|| anyhow!("threshold {} not found", threshold_id))
 }
 
+/// The kind declared for this threshold on this question. Repeat declarations
+/// must agree; a conflict is refused rather than resolved by order.
 fn declared_threshold_kind(
     ctx: &Ctx,
     repo_id: &str,
+    question_id: &str,
     threshold_id: &str,
-) -> Result<sxr_core::threshold::ThresholdKind> {
-    let subject = format!("threshold:{threshold_id}");
-    let rows = ledger_io::read_all(ctx, repo_id)?;
-    let row = rows
-        .iter()
-        .find(|r| r.record_kind == "threshold.declared" && r.subject_refs.contains(&subject))
-        .ok_or_else(|| anyhow!("threshold {threshold_id} not found"))?;
-    let payload: Value = serde_json::from_str(&row.payload).context("parse threshold payload")?;
-    let spec = payload
-        .pointer("/representations/0/inline_content")
-        .ok_or_else(|| anyhow!("threshold {threshold_id} carries no declaration"))?;
-    sxr_core::threshold::ThresholdKind::from_declaration(spec).map_err(|e| anyhow!("{e}"))
+) -> Result<Option<sxr_core::threshold::ThresholdKind>> {
+    let threshold = format!("threshold:{threshold_id}");
+    let question = format!("question:{question_id}");
+    let mut declared = None;
+    for row in ledger_io::read_all(ctx, repo_id)?.iter().filter(|r| {
+        r.record_kind == "threshold.declared"
+            && r.subject_refs.contains(&threshold)
+            && r.subject_refs.contains(&question)
+    }) {
+        let payload: Value =
+            serde_json::from_str(&row.payload).context("parse threshold payload")?;
+        let spec = payload
+            .pointer("/representations/0/inline_content")
+            .ok_or_else(|| anyhow!("threshold {threshold_id} carries no declaration"))?;
+        let kind = sxr_core::threshold::ThresholdKind::from_declaration(spec)
+            .map_err(|e| anyhow!("{e}"))?;
+        if declared.is_some_and(|k| k != kind) {
+            bail!("threshold {threshold_id} has conflicting declarations");
+        }
+        declared = Some(kind);
+    }
+    Ok(declared)
 }
 
 fn snapshot_model_status(
