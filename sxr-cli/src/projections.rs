@@ -1323,7 +1323,7 @@ pub fn materialize_g_observed(conn: &Connection) -> Result<()> {
                  FROM sxr_settlement s
                  JOIN sxr_evidence e ON e.question_id = s.question_id
                  JOIN sxr_evidence_target t ON t.evidence_id = e.evidence_id
-                 WHERE t.decl_key = ?1 AND s.settlement_status = 'unsettled'",
+                 WHERE t.decl_key = ?1 AND s.settlement_status IN ('unsettled', 'partially_settled', 'failed')",
                 [&decl_key],
                 |r| r.get(0),
             )?;

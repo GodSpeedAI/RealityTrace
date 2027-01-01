@@ -153,7 +153,7 @@ cat > /tmp/sxr-s3/q.json <<'EOF'
 EOF
 QID=$($BIN question declare --repo "$RID" --file /tmp/sxr-s3/q.json --json | python3 -c "import sys,json;print(json.load(sys.stdin)['question_id'])")
 cat > /tmp/sxr-s3/t.json <<'EOF'
-{"threshold_id":"t-s3","kind":"AnyEvidenceSupports","minimum_reliability":"medium"}
+{"threshold_id":"t-s3","kind":"AllEvidenceSupports","minimum_reliability":"medium"}
 EOF
 TID=$($BIN threshold declare --repo "$RID" --question "$QID" --file /tmp/sxr-s3/t.json --json | python3 -c "import sys,json;print(json.load(sys.stdin)['threshold_id'])")
 RUN=$($BIN run begin --repo "$RID" --snapshot "$SNAP" --question "$QID" --threshold "$TID" --json | python3 -c "import sys,json;print(json.load(sys.stdin)['run_id'])")

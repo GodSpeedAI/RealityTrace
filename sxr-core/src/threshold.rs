@@ -35,6 +35,22 @@ pub enum ThresholdKind {
 }
 
 impl ThresholdKind {
+    /// The kind a declaration names. A declaration with no `kind` gets the
+    /// strictest one; an unrecognised name is refused, never reinterpreted.
+    pub fn from_declaration(spec: &Value) -> Result<Self, String> {
+        let Some(kind) = spec.get("kind") else {
+            return Ok(ThresholdKind::AllEvidenceSupports);
+        };
+        match kind.as_str() {
+            Some("AllEvidenceSupports" | "all_evidence_supports") => Ok(Self::AllEvidenceSupports),
+            Some("AnyEvidenceContradicts" | "any_evidence_contradicts") => {
+                Ok(Self::AnyEvidenceContradicts)
+            }
+            Some("RequiresEvidence" | "requires_evidence") => Ok(Self::RequiresEvidence),
+            _ => Err(format!("unknown threshold kind {kind}")),
+        }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             ThresholdKind::AllEvidenceSupports => "all_evidence_supports",
@@ -56,39 +72,24 @@ pub struct ThresholdSpec {
 
 /// Deterministic threshold evaluation over evidence directions.
 ///
-/// Returns `settled`, `partially_settled`, `failed`, or `unsettled`; never
-/// invents a status beyond what the directions support.
-pub fn evaluate(threshold: &ThresholdSpec, directions: &[EvidenceDirection]) -> SettlementStatus {
-    match threshold.kind {
-        ThresholdKind::AllEvidenceSupports => {
-            if directions.is_empty() {
-                return SettlementStatus::Unsettled;
-            }
-            if directions.iter().all(|d| *d == EvidenceDirection::Supports) {
-                SettlementStatus::Settled
-            } else {
-                SettlementStatus::PartiallySettled
-            }
-        }
-        ThresholdKind::AnyEvidenceContradicts => {
-            if directions.is_empty() {
-                return SettlementStatus::Unsettled;
-            }
-            if directions.contains(&EvidenceDirection::Contradicts) {
-                SettlementStatus::Failed
-            } else if directions.iter().all(|d| *d == EvidenceDirection::Supports) {
-                SettlementStatus::Settled
-            } else {
-                SettlementStatus::PartiallySettled
-            }
-        }
-        ThresholdKind::RequiresEvidence => {
-            if directions.is_empty() {
-                SettlementStatus::Unsettled
-            } else {
-                SettlementStatus::Settled
-            }
-        }
+/// Contradicting evidence never yields `settled`, under any kind: it gives
+/// `failed` (`AnyEvidenceContradicts`), `partially_settled` when something also
+/// supports, or `unsettled` when nothing does.
+pub fn evaluate(kind: ThresholdKind, directions: &[EvidenceDirection]) -> SettlementStatus {
+    let supported = directions.contains(&EvidenceDirection::Supports);
+    let contradicted = directions.contains(&EvidenceDirection::Contradicts);
+    let all_support = supported && directions.iter().all(|d| *d == EvidenceDirection::Supports);
+    let short_of_settled = if supported {
+        SettlementStatus::PartiallySettled
+    } else {
+        SettlementStatus::Unsettled
+    };
+    match kind {
+        ThresholdKind::AnyEvidenceContradicts if contradicted => SettlementStatus::Failed,
+        _ if contradicted => short_of_settled,
+        ThresholdKind::RequiresEvidence if supported => SettlementStatus::Settled,
+        _ if all_support => SettlementStatus::Settled,
+        _ => short_of_settled,
     }
 }
 

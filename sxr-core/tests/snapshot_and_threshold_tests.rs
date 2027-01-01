@@ -59,19 +59,19 @@ fn threshold_evaluation_is_deterministic() {
     };
     assert_eq!(
         evaluate(
-            &spec,
+            spec.kind,
             &[EvidenceDirection::Supports, EvidenceDirection::Supports]
         ),
         SettlementStatus::Settled
     );
     assert_eq!(
         evaluate(
-            &spec,
+            spec.kind,
             &[EvidenceDirection::Supports, EvidenceDirection::Unknown]
         ),
         SettlementStatus::PartiallySettled
     );
-    assert_eq!(evaluate(&spec, &[]), SettlementStatus::Unsettled);
+    assert_eq!(evaluate(spec.kind, &[]), SettlementStatus::Unsettled);
 
     let contradict = ThresholdSpec {
         threshold_id: "t-2".into(),
@@ -80,11 +80,11 @@ fn threshold_evaluation_is_deterministic() {
         spec: json!({}),
     };
     assert_eq!(
-        evaluate(&contradict, &[EvidenceDirection::Contradicts]),
+        evaluate(contradict.kind, &[EvidenceDirection::Contradicts]),
         SettlementStatus::Failed
     );
     assert_eq!(
-        evaluate(&contradict, &[EvidenceDirection::Supports]),
+        evaluate(contradict.kind, &[EvidenceDirection::Supports]),
         SettlementStatus::Settled
     );
 }
@@ -195,4 +195,19 @@ fn every_kind_conformance_error_names_the_kind() {
     )
     .unwrap_err();
     assert!(format!("{err}").contains("repo.enrolled"));
+}
+
+#[test]
+fn unknown_evidence_alone_never_settles() {
+    for kind in [
+        ThresholdKind::AllEvidenceSupports,
+        ThresholdKind::AnyEvidenceContradicts,
+        ThresholdKind::RequiresEvidence,
+    ] {
+        assert_eq!(
+            evaluate(kind, &[EvidenceDirection::Unknown]),
+            SettlementStatus::Unsettled,
+            "{kind:?}"
+        );
+    }
 }

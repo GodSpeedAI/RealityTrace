@@ -75,7 +75,7 @@ DECL=$(python3 -c "import json;o=json.load(open('/tmp/rg2-cimport.json'));print(
 echo "OBS_ID=$OBS_ID QID=$QID DECL=$DECL"
 
 cat > /tmp/rg2-t.json <<EOF
-{"threshold_id":"t-rg2","kind":"AnyEvidenceSupports","minimum_reliability":"medium"}
+{"threshold_id":"t-rg2","kind":"AllEvidenceSupports","minimum_reliability":"medium"}
 EOF
 TID=$($BIN threshold declare --repo "$RID" --question "$QID" --file /tmp/rg2-t.json --json | python3 -c "import sys,json;print(json.load(sys.stdin)['threshold_id'])")
 echo "TID=$TID"
