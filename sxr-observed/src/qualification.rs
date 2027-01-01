@@ -58,10 +58,18 @@ pub const REQUIRED_REFERENCES: [&str; 6] = [
     "attempt",
 ];
 /// References a qualified measurement carries *when one exists*: the
-/// execution-bound containment showing. Their absence is not itself a
-/// limitation (SEA-Forge owns the "no showing" exclusion); a present but
-/// malformed reference is.
-pub const OPTIONAL_REFERENCES: [&str; 1] = ["showing"];
+/// execution-bound containment showing and the measured file's content
+/// digest. Their absence is not itself a limitation (SEA-Forge owns the "no
+/// showing" exclusion); a present but malformed reference is.
+pub const OPTIONAL_REFERENCES: [&str; 2] = ["showing", MEASURED_CONTENT_SHA256];
+
+/// SHA-256 of the measured file's bytes, as 64 lowercase hex characters
+/// (SEA-Forge#293). Recorded only when the emitter supplied it.
+const MEASURED_CONTENT_SHA256: &str = "measured_content_sha256";
+
+fn is_sha256_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
 
 /// A reference string is well-formed when it is non-empty and carries no
 /// whitespace or control characters. References are ids (`run:…`,
@@ -87,7 +95,8 @@ pub struct Qualification {
     /// Why the observation is not qualified. Empty exactly when `qualified`.
     pub limitations: Vec<String>,
     /// The references as recorded, every required key present (`null` when the
-    /// emitter supplied none) plus `showing`.
+    /// emitter supplied none) plus `showing`, and `measured_content_sha256`
+    /// when supplied.
     pub references: Value,
 }
 
@@ -172,7 +181,9 @@ pub fn qualify(
     for name in REQUIRED_REFERENCES.iter().chain(OPTIONAL_REFERENCES.iter()) {
         match references.and_then(|r| r.get(*name)) {
             Some(value) => match value.as_str() {
-                Some(s) if well_formed(s) => {
+                Some(s)
+                    if well_formed(s) && (*name != MEASURED_CONTENT_SHA256 || is_sha256_hex(s)) =>
+                {
                     recorded.insert(name, json!(s));
                 }
                 _ => {
@@ -184,7 +195,10 @@ pub fn qualify(
                 if REQUIRED_REFERENCES.contains(name) {
                     limitations.push(format!("missing_reference:{name}"));
                 }
-                recorded.insert(name, Value::Null);
+                // An absent digest adds no key, so earlier notes keep their shape.
+                if *name != MEASURED_CONTENT_SHA256 {
+                    recorded.insert(name, Value::Null);
+                }
             }
         }
     }
@@ -447,6 +461,51 @@ mod tests {
                 .contains(&"malformed_reference:showing".into()),
             "{q:?}"
         );
+    }
+
+    #[test]
+    fn a_measured_content_digest_is_recorded_only_as_a_sha256() {
+        // SEA-Forge#293: SEA-Forge registers an artifact under this value.
+        let digest = "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356";
+        let qualify_with = |value: Value| {
+            let mut r = refs();
+            r["measured_content_sha256"] = value;
+            qualify(
+                Some(&r),
+                &event("cognate-runtime"),
+                &SignatureStatus::Verified,
+                true,
+            )
+        };
+        let q = qualify_with(json!(digest));
+        assert!(q.qualified, "{q:?}");
+        assert_eq!(q.references["measured_content_sha256"], json!(digest));
+
+        for bad in [
+            json!("rev-1"),
+            json!(digest.to_uppercase()),
+            json!(&digest[1..]),
+            json!(42),
+        ] {
+            let q = qualify_with(bad);
+            assert!(!q.qualified, "{q:?}");
+            assert!(
+                q.limitations
+                    .contains(&"malformed_reference:measured_content_sha256".into()),
+                "{q:?}"
+            );
+            assert_eq!(q.references["measured_content_sha256"], Value::Null);
+        }
+
+        // Absent stays qualified, and the recorded note is unchanged from before.
+        let q = qualify(
+            Some(&refs()),
+            &event("cognate-runtime"),
+            &SignatureStatus::Verified,
+            true,
+        );
+        assert!(q.qualified, "{q:?}");
+        assert!(q.references.get("measured_content_sha256").is_none());
     }
 
     #[test]
