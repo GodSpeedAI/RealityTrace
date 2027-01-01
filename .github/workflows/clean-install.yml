@@ -13,7 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: clean-install-${{ github.ref }}
+  # Every push to main has a run of its own: a commit whose run was dropped could never be proved.
+  group: clean-install-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:

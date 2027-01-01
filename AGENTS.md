@@ -244,6 +244,8 @@ A forensic or verification tool must not accidentally invoke a model/provider.
 
 ## Commands and Automation
 
+**Merging and publishing need evidence.** Automation merges a pull request or publishes a commit only after GodSpeedAI/SEA-Forge's `verified-commit` said yes about that exact commit. The checks that count are in `.github/release-evidence.json`. Put its `evidence` job before any new job that can publish; `release-guard` in CI refuses one without it. To merge: `python3 -I <SEA-Forge>/.github/actions/verified-commit/evidence.py merge --repo <owner>/<repo> --pr <n>`, and merge only on exit 0. "No check failed" is not evidence. Only the owner overrides.
+
 Prefer reproducible scripts and repository commands over undocumented sequences of manual shell operations.
 
 For multi-step or fail-closed operations:

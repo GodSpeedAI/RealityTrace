@@ -15,25 +15,79 @@ on:
         required: false
         type: boolean
         default: false
+      override_reason:
+        description: "Owner only: why this is published although its checks did not pass. The run then waits for the owner's approval."
+        required: false
+        type: string
+        default: ""
 
 concurrency:
-  group: release-${{ github.ref }}
+  # A run of its own for every commit: of those that wait in one group GitHub keeps only the last, and a release would be skipped.
+  group: release-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: false
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
+  # Keeps the release pull request up to date. It tags and publishes nothing.
   release-please:
     name: Release Please
+    # One at a time: two at once would work on the same pull request.
+    concurrency:
+      group: release-please
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    # No ref is typed into this workflow anywhere (#17): a re-attach is a run
-    # started from the tag itself, and the release planner must not run there.
-    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
-    # No root (".") component is configured, so the unprefixed
-    # `release_created`/`tag_name` outputs are never set; use the any-release
-    # flag and the CLI crate's path-prefixed outputs instead.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Run release-please
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: .github/release-please-config.json
+          manifest-file: .github/release-please-manifest.json
+          skip-github-release: true
+
+  # Nothing is published without a yes about the exact commit (GodSpeedAI/SEA-Forge#361).
+  evidence:
+    name: evidence (the release commit passed its checks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    # Overriding needs the owner's approval of this run, in this environment.
+    environment: ${{ inputs.override_reason != '' && 'release-override' || '' }}
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      issues: read
+      pull-requests: read
+    outputs:
+      commit: ${{ steps.verified.outputs.commit }}
+    steps:
+      - id: verified
+        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
+        with:
+          ref: ${{ github.sha }}
+          # A run asked to publish or attach names its own commit. Every other one looks for a release that has no tag yet.
+          pending-release: ${{ !inputs.publish_now && !inputs.attach_binaries }}
+          wait-minutes: "90"
+          override-reason: ${{ inputs.override_reason }}
+
+  release:
+    name: Tag and release page
+    needs: [evidence]
+    # Only the release commit's own run releases it, so what is built, signed and recorded is that commit. To try again, run that run again.
+    if: needs.evidence.outputs.commit != '' && needs.evidence.outputs.commit == github.sha && github.ref == 'refs/heads/main' && !inputs.publish_now && !inputs.attach_binaries
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      checks: read
+      actions: read
+      issues: read
     outputs:
       release_created: ${{ steps.release.outputs.releases_created }}
       tag_name: ${{ steps.release.outputs['sxr-cli--tag_name'] }}
@@ -44,6 +98,15 @@ jobs:
       # release would try to build and attach CLI artifacts.
       cli_release_created: ${{ steps.release.outputs['sxr-cli--release_created'] }}
     steps:
+      # Asked again at the last moment: a job that is run again keeps the old answer of the job before it.
+      - name: It is still this commit that waits for its tag
+        uses: GodSpeedAI/SEA-Forge/.github/actions/verified-commit@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
+        with:
+          pending-release: "true"
+          expect: ${{ needs.evidence.outputs.commit }}
+          override-reason: ${{ inputs.override_reason }}
+          artifact: release-evidence-at-the-tag
+
       - name: Run release-please
         id: release
         uses: googleapis/release-please-action@v4
@@ -51,16 +114,17 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
+          skip-github-pull-request: true
 
   cargo-publish:
     name: Publish to crates.io
-    needs: [release-please]
+    needs: [evidence, release]
     # `!cancelled()` keeps this evaluable when the release planner was skipped
     # (a run started from a tag); publish_now still needs the planner's tag.
     if: >-
-      ${{ !cancelled() &&
-          (needs.release-please.outputs.release_created == 'true' ||
-           (inputs.publish_now == true && needs.release-please.result == 'success')) }}
+      ${{ !cancelled() && needs.evidence.result == 'success' && needs.evidence.outputs.commit != '' &&
+          (needs.release.outputs.release_created == 'true' ||
+           inputs.publish_now == true) }}
     runs-on: ubuntu-latest
     # Up to RATE_LIMIT_MAX_WAITS (3) crates.io rate-limit waits of at most
     # RATE_LIMIT_MAX_WAIT_SECONDS (660s) each, plus packaging and verification.
@@ -69,7 +133,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.release-please.outputs.tag_name || github.ref }}
+          ref: ${{ needs.evidence.outputs.commit }}
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -84,14 +148,14 @@ jobs:
 
   package-binaries:
     name: Build and install-test native binaries
-    needs: [release-please]
+    needs: [evidence, release]
     # Only the CLI release (realitytrace-v*) produces binary artifacts. A
     # maintainer can also re-attach binaries to an existing CLI tag by starting
     # this workflow from the tag with attach_binaries. Tags are never moved.
     # `!cancelled()` keeps this evaluable when the release planner was skipped.
     if: >-
-      ${{ !cancelled() &&
-          (needs.release-please.outputs.cli_release_created == 'true' ||
+      ${{ !cancelled() && needs.evidence.result == 'success' && needs.evidence.outputs.commit != '' &&
+          (needs.release.outputs.cli_release_created == 'true' ||
            (github.event_name == 'workflow_dispatch' && inputs.attach_binaries &&
             startsWith(github.ref, 'refs/tags/realitytrace-v'))) }}
     uses: ./.github/workflows/package.yml
@@ -99,17 +163,17 @@ jobs:
       # The tag to build: the one the planner just released in this run (also
       # on a manual run on main), or the CLI tag a re-attach was started from.
       # Never a typed-in ref (#17).
-      tag: ${{ needs.release-please.outputs.cli_release_created == 'true' && needs.release-please.outputs.tag_name || github.ref_name }}
+      tag: ${{ needs.release.outputs.cli_release_created == 'true' && needs.release.outputs.tag_name || github.ref_name }}
       upload: true
     permissions:
       contents: read
 
   publish-binaries:
     name: Attach native binaries to the GitHub Release
-    needs: [release-please, package-binaries]
+    needs: [evidence, release, package-binaries]
     # Fail closed: nothing is attached unless every platform built, install-
     # tested, and recorded the same source commit.
-    if: ${{ !cancelled() && needs.package-binaries.result == 'success' }}
+    if: ${{ !cancelled() && needs.evidence.result == 'success' && needs.evidence.outputs.commit != '' && needs.package-binaries.result == 'success' }}
     # One writer per release. The run that creates a release starts on main and
     # a re-attach starts from the tag (#17), so this workflow's own group, keyed
     # by the starting ref, lets both run at once; two uploads interleaved on one
@@ -117,7 +181,7 @@ jobs:
     # writers of one tag queue here, on the same tag selection as RELEASE_TAG,
     # and a waiting writer is never cancelled.
     concurrency:
-      group: release-assets-${{ needs.release-please.outputs.cli_release_created == 'true' && needs.release-please.outputs.tag_name || github.ref_name }}
+      group: release-assets-${{ needs.release.outputs.cli_release_created == 'true' && needs.release.outputs.tag_name || github.ref_name }}
       cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -127,7 +191,7 @@ jobs:
       attestations: write  # store the attestation on the repository
       actions: read        # which other runs of this workflow are still in progress
     env:
-      RELEASE_TAG: ${{ needs.release-please.outputs.cli_release_created == 'true' && needs.release-please.outputs.tag_name || github.ref_name }}
+      RELEASE_TAG: ${{ needs.release.outputs.cli_release_created == 'true' && needs.release.outputs.tag_name || github.ref_name }}
     steps:
       # A re-attach replaces a release's files. If another run of this workflow
       # is still in progress (the run that created the release, or an earlier
@@ -162,6 +226,12 @@ jobs:
           pattern: pkg-*
           path: dist
           merge-multiple: true
+
+      - name: Keep the evidence with the release
+        uses: actions/download-artifact@v4
+        with:
+          name: release-evidence
+          path: dist
 
       - name: Every package was built from the release tag
         env:

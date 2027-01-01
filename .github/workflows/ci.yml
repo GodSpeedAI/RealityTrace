@@ -6,8 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
-  group: ci-${{ github.ref }}
+  # Every push to main has a run of its own: a commit whose run was dropped could never be proved.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -19,6 +23,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+
+      - uses: GodSpeedAI/SEA-Forge/.github/actions/release-guard@27d0d5d2e2415d53f083ef0d9466a7980d9ad938
 
       - name: Detect docs-only change
         id: docs
